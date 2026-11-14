@@ -9,17 +9,34 @@ npm install
 npm run dev        # http://localhost:5173
 ```
 
-- Giao diện giáo viên: `/teacher`
-- Link học sinh: `/s/minh-anh`, `/s/bao-ngoc`, `/s/gia-huy` (hoặc `?student=minh-anh`)
-- Nút **Quick View Switcher** (góc trên phải) chuyển nhanh Giáo viên ↔ từng học sinh. Mở 2 tab để xem cập nhật real-time.
+- Mở `/` → chọn **Tôi là Giáo viên** hoặc **Là học sinh** (thiết bị nhớ phiên; đổi bằng menu tài khoản → *Đổi tài khoản*).
+- Tài khoản giáo viên mẫu: **thayhuy / thayhuy123** — mã lớp **THAYHUY**, link mời `/join/THAYHUY`.
+- Học sinh vào lớp: `/join` (nhập mã) hoặc bấm link mời → nhập họ tên + khối lớp (hoặc chọn lại tên của mình nếu đã có hồ sơ).
+- Link riêng của từng học sinh vẫn dùng được: `/s/minh-anh`, `/s/bao-ngoc`, `/s/gia-huy`.
+- Mở 2 tab (giáo viên + học sinh) để thấy cập nhật real-time: học sinh vào lớp → giáo viên nhận thông báo; giáo viên giao bài → học sinh thấy ngay.
+
+## Tài khoản giáo viên & mã lớp
+
+- **Giáo viên** đăng ký bằng tên đăng nhập hoặc email + mật khẩu → vào thẳng trang quản lý, nhận Mã Giáo Viên (vd. THAYHUY) và link mời `/join/MÃ`.
+- **Học sinh** nhập mã (hoặc bấm link mời) → họ tên + khối lớp, hoặc chọn lại tên của mình → vào thẳng góc học tập.
+- Local Demo: tài khoản lưu trên máy (mật khẩu băm SHA-256, không có trong file xuất dữ liệu).
+- Supabase: dùng **Supabase Auth** (xem mục dưới). Mỗi giáo viên chỉ đọc/ghi được lớp của mình; Kho mẫu Lớp 7–9 dùng chung (chỉ tài khoản mẫu sửa được).
 
 ## Kết nối Supabase (PostgreSQL + Realtime)
 
 App chạy **Graceful Hybrid Mode**: không có `.env` → *Chế độ Local Demo* (lưu trong trình duyệt); có khóa Supabase → toàn bộ dữ liệu đọc/ghi trên PostgreSQL và đồng bộ Realtime giữa mọi thiết bị.
 
-1. Tạo project tại supabase.com → **SQL Editor** → chạy toàn bộ [`supabase/schema.sql`](supabase/schema.sql) (chạy lại nhiều lần vẫn an toàn).
-2. `cp .env.example .env`, điền `VITE_SUPABASE_URL` và `VITE_SUPABASE_ANON_KEY` (khóa anon/publishable — **không** dùng service_role).
-3. `npm run dev` → vào `/teacher` → bấm **"Khởi tạo Dữ liệu Mẫu lên Supabase (1-Click Seed)"**.
+1. Tạo project tại supabase.com → **SQL Editor** → chạy toàn bộ [`supabase/schema.sql`](supabase/schema.sql) (chạy lại nhiều lần vẫn an toàn). File này tạo sẵn tài khoản mẫu **thayhuy / thayhuy123** (mã THAYHUY).
+2. **Authentication → Sign In / Providers**:
+   - **Email**: TẮT *Confirm email* (giáo viên vào thẳng, không chờ thư xác thực).
+   - BẬT *Allow anonymous sign-ins* (mỗi thiết bị học sinh là một người dùng ẩn danh gắn với hồ sơ của em).
+3. `cp .env.example .env`, điền `VITE_SUPABASE_URL` và `VITE_SUPABASE_ANON_KEY` (khóa anon/publishable — **không** dùng service_role).
+4. `npm run dev` → `/teacher` → đăng nhập **thayhuy / thayhuy123** → bấm **"Khởi tạo Dữ liệu Mẫu lên Supabase (1-Click Seed)"**.
+
+Tên đăng nhập không có "@" được đổi thành email nội bộ `<tên>@users.inkwell.app` để dùng Supabase Auth (không bao giờ gửi thư tới địa chỉ này).
+Nên đặt `VITE_AUTH_EMAIL_DOMAIN` thành tên miền bạn sở hữu.
+
+**Giới hạn đăng nhập ẩn danh:** Supabase mặc định chỉ cho khoảng 30 lượt đăng nhập ẩn danh/giờ trên mỗi IP. Nếu cả lớp vào cùng lúc từ một mạng trường, hãy tăng giới hạn ở **Authentication → Rate Limits**.
 
 Không dùng Netlify: là app Vite tĩnh, build bằng `npm run build` và deploy thư mục `dist/` lên bất kỳ host tĩnh nào (nhớ cấu hình SPA fallback về `index.html`).
 
@@ -30,8 +47,11 @@ Không dùng Netlify: là app Vite tĩnh, build bằng `npm run build` và deplo
 - Realtime: màn hình học sinh nghe kênh `student-assignments` (lọc theo `student_id`), màn hình giáo viên nghe `assignments` + `student_word_progress` (và các bảng còn lại). Mỗi lần (re)subscribe đều đối soát lại với server để không lỡ sự kiện.
 - Thiết bị học sinh chỉ tải dữ liệu của chính mình. Lỗi vĩnh viễn (dữ liệu sai ràng buộc) được tách ra và báo trên banner thay vì chặn hàng đợi.
 
-### ⚠️ Bảo mật
-Học sinh vào bằng link không đăng nhập, nên `schema.sql` đang dùng policy RLS **mở cho khóa anon** (chế độ demo): ai có URL + anon key (nằm trong JS) đều đọc/ghi được dữ liệu. Phù hợp dạy kèm nhỏ/thử nghiệm. Trước khi dùng rộng rãi với dữ liệu thật của học sinh nên: bật Supabase Auth cho giáo viên, thêm token bí mật cho từng học sinh và chuyển thao tác của học sinh sang RPC `security definer`.
+### Bảo mật (Row Level Security)
+- Người chưa đăng nhập: không đọc được bảng nào, chỉ tra được tên lớp theo mã và danh sách tên học sinh của lớp đó.
+- Giáo viên (Supabase Auth): chỉ đọc/ghi học sinh, bài tập, tiến độ, từ riêng và Unit của lớp mình.
+- Học sinh (đăng nhập ẩn danh theo thiết bị): chỉ đọc hồ sơ, bài tập, tiến độ của chính mình và Unit của lớp mình.
+- Còn lại theo đặc tả: ai có Mã Giáo Viên đều có thể chọn tên một bạn trong lớp để vào hồ sơ đó (không có PIN học sinh).
 
 ## Kiến trúc
 

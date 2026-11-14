@@ -3,6 +3,8 @@ import { AlertTriangle, Cloud, CloudOff, CloudUpload, Database, Loader2, Refresh
 import { useSyncStatus, retryConnect, seedCloud, dismissDeadLetters } from '../lib/sync';
 import { supabaseMisconfigured } from '../lib/supabase';
 import { Modal, toast } from './ui';
+import { useSessions } from '../lib/accounts';
+import { DEMO_TEACHER } from '../lib/seed';
 import { cx, timeAgo } from '../lib/utils';
 
 const DISMISS_KEY = 'inkwell.localBannerDismissed';
@@ -147,7 +149,20 @@ export function SyncPill() {
 /** "1-Click Seed" card shown to the teacher when the connected Supabase project is empty. */
 export function SeedCard() {
   const st = useSyncStatus();
+  const teacher = useSessions().teacher;
   if (st.mode !== 'cloud' || st.phase !== 'ready' || !st.remoteEmpty) return null;
+  if (teacher?.teacher.id !== DEMO_TEACHER.id) {
+    // RLS: only the demo account (library admin) may write the shared sample library and the demo class
+    return (
+      <div className="callout sage mb-24">
+        <Database size={20} color="var(--sage)" />
+        <span className="small grow">
+          Kho học liệu trên Supabase đang trống. Đăng nhập tài khoản mẫu <b>thayhuy / thayhuy123</b> để nạp dữ liệu mẫu (Lớp 7–9), hoặc tự tạo Unit
+          trong Kho Học Liệu.
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="callout sage mb-24">
       <span className="ic" style={{ background: '#fff' }}>

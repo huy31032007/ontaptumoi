@@ -23,6 +23,7 @@ import { acceptAssignment, completeAssignment, endPractice, markScoringStarted, 
 import { navigate, segments, useLocation } from '../lib/router';
 import { finalize, progress } from '../lib/engine';
 import { renderMarkdown } from '../lib/markdown';
+import { getSessions, signOut, useSessions } from '../lib/accounts';
 import { Empty, Switch, toast } from '../components/ui';
 import { VocabBank } from '../components/VocabBank';
 import { RunPlayer } from '../run/RunPlayer';
@@ -45,10 +46,22 @@ export function StudentApp() {
           <h1 className="serif" style={{ fontSize: 30, fontWeight: 500 }}>
             Không tìm thấy không gian học tập
           </h1>
-          <p className="muted mt-8">Link “/s/{seg[1]}” không tồn tại hoặc đã được đổi. Hãy hỏi lại giáo viên link mới nhé.</p>
-          <button className="btn mt-24" onClick={() => navigate('/teacher')}>
-            <GraduationCap size={16} /> Giao diện giáo viên
-          </button>
+          <p className="muted mt-8">Link “/s/{seg[1]}” không tồn tại hoặc đã được đổi. Em có thể vào lại lớp bằng Mã Giáo Viên và chọn tên của mình.</p>
+          <div className="row-wrap mt-24" style={{ justifyContent: 'center' }}>
+            <button
+              className="btn primary"
+              onClick={() => {
+                // forget a remembered link that no longer works, so "/" doesn't keep sending the student here
+                if (getSessions().student?.slug === seg[1]) signOut('student');
+                navigate('/join');
+              }}
+            >
+              <ArrowRight size={16} /> Vào lớp bằng Mã Giáo Viên
+            </button>
+            <button className="btn" onClick={() => navigate('/teacher')}>
+              <GraduationCap size={16} /> Giao diện giáo viên
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -98,6 +111,8 @@ function Hero({ student }: { student: Student }) {
   const perfect = completed.some((a) => a.result && a.result.firstTryCorrect === a.result.totalWords);
   const firstName = student.name.trim().split(/\s+/).slice(-1)[0];
   const streak = liveStreak(student.streakDays, student.lastStudyDate);
+  const mine = useSessions().student;
+  const className = db.teachers.find((t) => t.id === student.teacherId)?.name ?? (mine && mine.studentId === student.id ? mine.teacherName : '');
   const hour = new Date().getHours();
   const greet = hour < 11 ? 'Chào buổi sáng' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
   const badges = [
@@ -113,6 +128,7 @@ function Hero({ student }: { student: Student }) {
     <div className="hero">
       <div className="small muted">
         {greet}, Lớp {student.grade}
+        {className && <> · Lớp của <b>{className}</b></>}
       </div>
       <div className="between mt-8" style={{ alignItems: 'flex-start' }}>
         <h1 className="hero-title">{firstName} ơi, hôm nay mình học gì nào? ✏️</h1>

@@ -7,11 +7,12 @@ import type {
   RunState,
   Settings,
   Student,
+  Teacher,
   Unit,
   Word,
   WordStat,
 } from './types';
-import { buildSeed } from './seed';
+import { buildSeed, DEMO_TEACHER, LEGACY_DEMO_TEACHER_ID } from './seed';
 import { supabaseConfigured, supabaseProjectRef } from './supabase';
 
 export interface StoredRun {
@@ -24,6 +25,8 @@ export interface DB {
   units: Unit[];
   words: Word[];
   students: Student[];
+  /** Local Demo: every teacher account on this device. Cloud: only the signed-in teacher (accounts live in Supabase). */
+  teachers: Teacher[];
   assignments: Assignment[];
   stats: Record<string, Record<string, WordStat>>;
   /** assignment runs (synced to assignments.session_state) + practice runs (local only, key "practice:…") */
@@ -45,7 +48,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export function emptyDB(settings: Settings = DEFAULT_SETTINGS): DB {
-  return { version: 1, units: [], words: [], students: [], assignments: [], stats: {}, runs: {}, settings };
+  return { version: 1, units: [], words: [], students: [], teachers: [], assignments: [], stats: {}, runs: {}, settings };
 }
 
 function safeParse(raw: string | null): DB | null {
@@ -60,6 +63,22 @@ function safeParse(raw: string | null): DB | null {
     d.words = d.words || [];
     d.students = (d.students || []).map((st) => ({ ...st, streakDays: st.streakDays ?? 0, lastStudyDate: st.lastStudyDate ?? null }));
     d.assignments = d.assignments || [];
+    d.teachers = d.teachers || [];
+    // v0.5 → v0.6: the demo teacher's id became the Supabase Auth UUID
+    const mapId = (id: string | null | undefined) => (id === LEGACY_DEMO_TEACHER_ID ? DEMO_TEACHER.id : id);
+    d.teachers = d.teachers.map((t) => (t.id === LEGACY_DEMO_TEACHER_ID ? { ...t, id: DEMO_TEACHER.id } : t));
+    d.students = d.students.map((st) => (st.teacherId === LEGACY_DEMO_TEACHER_ID ? { ...st, teacherId: DEMO_TEACHER.id } : st));
+    d.assignments = d.assignments.map((a) => (a.teacherId === LEGACY_DEMO_TEACHER_ID ? { ...a, teacherId: mapId(a.teacherId) } : a));
+    d.units = d.units.map((u) => (u.teacherId === LEGACY_DEMO_TEACHER_ID ? { ...u, teacherId: null } : u));
+    // migration: data created before teacher accounts existed belongs to the demo class THAYHUY
+    if (!supabaseConfigured) {
+      // Local Demo always has the demo account; legacy (pre-account) data belongs to its class
+      if (!d.teachers.some((t) => t.id === DEMO_TEACHER.id)) d.teachers.push({ ...DEMO_TEACHER });
+      d.students = d.students.map((st) => (st.teacherId === undefined || st.teacherId === null ? { ...st, teacherId: DEMO_TEACHER.id } : st));
+    }
+    d.students = d.students.map((st) => (st.teacherId === undefined ? { ...st, teacherId: null } : st));
+    const owner = new Map(d.students.map((st) => [st.id, st.teacherId]));
+    d.assignments = d.assignments.map((a) => (a.teacherId ? a : { ...a, teacherId: owner.get(a.studentId) ?? null }));
     delete d.activity; // legacy field (activity is now derived from assignments)
     return d;
   } catch {
@@ -79,6 +98,7 @@ function load(): DB {
   }
   if (fromStorage) {
     startedFromCache = true;
+    persist(fromStorage); // write back any migration done while parsing
     return fromStorage;
   }
   // Cloud mode never invents data locally: it starts empty and is filled from Supabase (or the 1-click seed).
@@ -186,25 +206,86 @@ export function subscribe(l: () => void) {
   return () => listeners.delete(l);
 }
 
+// ───────────── Per-teacher view ─────────────
+// Teacher screens see only their own class: their students, those students' assignments/progress/personal
+// words, plus the shared sample library and the units they created. Writes still go through the raw DB.
+let viewTeacherId: string | null = null;
+let viewCache: { src: DB; tid: string | null; out: DB } | null = null;
+
+export function setViewTeacher(id: string | null) {
+  if (id === viewTeacherId) return;
+  viewTeacherId = id;
+  emit();
+}
+
+export function scopeForTeacher(d: DB, tid: string): DB {
+  const units = d.units.filter((u) => !u.teacherId || u.teacherId === tid);
+  const unitIds = new Set(units.map((u) => u.id));
+  const students = d.students.filter((s) => s.teacherId === tid);
+  const sids = new Set(students.map((s) => s.id));
+  const assignments = d.assignments.filter((a) => sids.has(a.studentId));
+  const aids = new Set(assignments.map((a) => a.id));
+  const stats: DB['stats'] = {};
+  for (const id of sids) if (d.stats[id]) stats[id] = d.stats[id];
+  const runs: DB['runs'] = {};
+  for (const [k, v] of Object.entries(d.runs)) {
+    if (aids.has(k) || (k.startsWith('practice:') && sids.has(k.split(':')[1]))) runs[k] = v;
+  }
+  return {
+    ...d,
+    units,
+    students,
+    assignments,
+    stats,
+    runs,
+    words: d.words.filter((w) => (w.ownerStudentId ? sids.has(w.ownerStudentId) : !!w.unitId && unitIds.has(w.unitId))),
+  };
+}
+
+function getView(): DB {
+  if (!viewTeacherId) return db;
+  if (viewCache && viewCache.src === db && viewCache.tid === viewTeacherId) return viewCache.out;
+  viewCache = { src: db, tid: viewTeacherId, out: scopeForTeacher(db, viewTeacherId) };
+  return viewCache.out;
+}
+
+/** Store snapshot for components — scoped to the signed-in teacher on teacher screens. */
 export function useDB(): DB {
-  return useSyncExternalStore(subscribe, getDB, getDB);
+  return useSyncExternalStore(subscribe, getView, getView);
 }
 
 export function resetToSeed() {
   const seeded = buildSeed();
   seeded.settings = db.settings;
+  // keep every other teacher account on this device (only the sample data is restored)
+  seeded.teachers = [...seeded.teachers, ...db.teachers.filter((t) => !seeded.teachers.some((x) => x.id === t.id))];
+  // …and every other teacher's class: their students, assignments, personal words, progress, runs and own units
+  const otherStudents = db.students.filter((st) => st.teacherId && st.teacherId !== DEMO_TEACHER.id);
+  const sids = new Set(otherStudents.map((st) => st.id));
+  const otherUnits = db.units.filter((u) => u.teacherId && u.teacherId !== DEMO_TEACHER.id);
+  const uids = new Set(otherUnits.map((u) => u.id));
+  seeded.students.push(...otherStudents);
+  seeded.units.push(...otherUnits);
+  seeded.words.push(...db.words.filter((w) => (w.ownerStudentId && sids.has(w.ownerStudentId)) || (w.unitId && uids.has(w.unitId))));
+  seeded.assignments.push(...db.assignments.filter((a) => sids.has(a.studentId)));
+  for (const id of sids) if (db.stats[id]) seeded.stats[id] = db.stats[id];
+  for (const [k, v] of Object.entries(db.runs)) if (seeded.assignments.some((a) => a.id === k) || sids.has(k.split(':')[1])) seeded.runs[k] = v;
   replaceDB(seeded, { push: true });
 }
 
 export function exportData(): string {
-  const { settings, ...rest } = db;
-  return JSON.stringify({ ...rest, settings: { ...settings, apiKey: '' } }, null, 2);
+  const { settings, teachers, ...rest } = db;
+  // never export password hashes
+  const safeTeachers = teachers.map(({ passwordHash: _ph, ...t }) => t);
+  return JSON.stringify({ ...rest, teachers: safeTeachers, settings: { ...settings, apiKey: '' } }, null, 2);
 }
 
 export function importData(json: string): boolean {
   const parsed = safeParse(json);
   if (!parsed) return false;
   parsed.settings = db.settings; // device settings (incl. API key) are never taken from a file
+  // keep this device's password hashes (exports never contain them)
+  parsed.teachers = parsed.teachers.map((t) => ({ ...t, passwordHash: t.passwordHash || db.teachers.find((x) => x.id === t.id)?.passwordHash }));
   replaceDB(parsed, { push: true });
   return true;
 }

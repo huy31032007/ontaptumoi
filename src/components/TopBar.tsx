@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, ChevronDown, CloudRain, Headphones, Library, Music2, Piano, VolumeX, GraduationCap, Check } from 'lucide-react';
+import { BookOpen, ChevronDown, CloudRain, Headphones, Library, Music2, Piano, VolumeX, GraduationCap, Check, LogOut } from 'lucide-react';
+import { signOut, useSessions } from '../lib/accounts';
 import { useDB } from '../lib/store';
 import { navigate, segments, useLocation } from '../lib/router';
 import { updateSettings } from '../lib/actions';
@@ -25,81 +26,118 @@ function useClickOutside(ref: React.RefObject<HTMLElement | null>, onOut: () => 
   }, [ref, onOut, active]);
 }
 
-/** Quick View Switcher — jump between teacher view and each student's private link in one click. */
-function QuickSwitcher() {
+/** Account menu: who is signed in on this device, quick preview of the class, and "Đổi tài khoản". */
+function AccountMenu() {
   const db = useDB();
+  const sessions = useSessions();
   const loc = useLocation();
   const seg = segments(loc);
+  // identity shown depends on the screen: teacher screens → teacher; a student's own space → that student
+  const session =
+    seg[0] === 'teacher'
+      ? sessions.teacher
+      : seg[0] === 's'
+        ? sessions.student?.slug === seg[1]
+          ? sessions.student
+          : (sessions.teacher ?? sessions.student)
+        : sessions.last
+          ? sessions[sessions.last]
+          : null;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useClickOutside(ref, () => setOpen(false), open);
-  const currentStudent = seg[0] === 's' ? db.students.find((s) => s.slug === seg[1]) : undefined;
-  const isTeacher = seg[0] === 'teacher' || seg.length === 0;
-
-  const pendingOf = (id: string) => db.assignments.filter((a) => a.studentId === id && a.status === 'pending').length;
-  const doingOf = (id: string) => db.assignments.filter((a) => a.studentId === id && a.status === 'in_progress').length;
+  if (!session) return null;
+  const go = (to: string) => {
+    navigate(to);
+    setOpen(false);
+  };
+  const switchAccount = () => {
+    signOut();
+    setOpen(false);
+    navigate('/', { replace: true });
+  };
+  const teacher = session.role === 'teacher' ? session.teacher : null;
+  const viewing = seg[0] === 's' ? db.students.find((s) => s.slug === seg[1]) : undefined;
+  const label = teacher ? teacher.name : session.role === 'student' ? session.name : '';
+  const myStudents = teacher ? db.students.filter((s) => s.teacherId === teacher.id) : [];
 
   return (
     <div className="switcher" ref={ref}>
       <button className="switcher-btn" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
-        {currentStudent ? (
-          <Avatar name={currentStudent.name} color={currentStudent.color} />
-        ) : (
+        {teacher ? (
           <span className="avatar" style={{ background: 'var(--ink)', width: 28, height: 28 }}>
             <GraduationCap size={15} />
           </span>
+        ) : (
+          <Avatar name={label} color="var(--accent)" />
         )}
-        <span className="hide-sm">{currentStudent ? currentStudent.name : 'Giáo viên'}</span>
+        <span className="hide-sm">{viewing && teacher ? `Xem: ${viewing.name}` : label}</span>
         <ChevronDown size={15} className="faint" />
       </button>
       {open && (
         <div className="menu" role="menu">
-          <div className="menu-label">Chuyển nhanh góc nhìn</div>
-          <button
-            className={cx('menu-item', isTeacher && 'on')}
-            onClick={() => {
-              navigate('/teacher');
-              setOpen(false);
-            }}
-          >
-            <span className="avatar" style={{ background: 'var(--ink)' }}>
-              <GraduationCap size={15} />
+          <div className="menu-label">{teacher ? 'Giáo viên' : 'Học sinh'} · đang đăng nhập trên máy này</div>
+          {teacher ? (
+            <button className={cx('menu-item', seg[0] === 'teacher' && 'on')} onClick={() => go('/teacher')}>
+              <span className="avatar" style={{ background: 'var(--ink)' }}>
+                <GraduationCap size={15} />
+              </span>
+              <div className="grow">
+                <div style={{ fontWeight: 600 }}>{teacher.name}</div>
+                <div className="tiny faint">Mã lớp {teacher.code} · @{teacher.username}</div>
+              </div>
+              {seg[0] === 'teacher' && <Check size={16} className="faint" />}
+            </button>
+          ) : (
+            session.role === 'student' && (
+              <button className="menu-item on" onClick={() => go(`/s/${session.slug}`)}>
+                <Avatar name={session.name} color="var(--accent)" />
+                <div className="grow">
+                  <div style={{ fontWeight: 600 }}>{session.name}</div>
+                  <div className="tiny faint">
+                    Lớp của {session.teacherName} · mã {session.teacherCode}
+                  </div>
+                </div>
+              </button>
+            )
+          )}
+          {teacher && myStudents.length > 0 && (
+            <>
+              <div className="menu-sep" />
+              <div className="menu-label">Xem như học sinh (kiểm thử)</div>
+              <div style={{ maxHeight: 260, overflowY: 'auto' }}>
+                {myStudents.map((s) => {
+                  const p = db.assignments.filter((a) => a.studentId === s.id && a.status === 'pending').length;
+                  const d = db.assignments.filter((a) => a.studentId === s.id && a.status === 'in_progress').length;
+                  return (
+                    <button key={s.id} className={cx('menu-item', viewing?.id === s.id && 'on')} onClick={() => go(`/s/${s.slug}`)}>
+                      <Avatar name={s.name} color={s.color} />
+                      <div className="grow">
+                        <div style={{ fontWeight: 600 }}>{s.name}</div>
+                        <div className="tiny faint">/s/{s.slug} · Lớp {s.grade}</div>
+                      </div>
+                      {p > 0 && <span className="chip accent">{p} mới</span>}
+                      {d > 0 && (
+                        <span className="chip ochre">
+                          <span className="dot live" /> đang làm
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+          <div className="menu-sep" />
+          <button className="menu-item" onClick={switchAccount}>
+            <span className="avatar" style={{ background: 'var(--margin)', color: 'var(--ink-2)' }}>
+              <LogOut size={15} />
             </span>
             <div className="grow">
-              <div style={{ fontWeight: 600 }}>Giao diện Giáo viên</div>
-              <div className="tiny faint">Kho học liệu · Giao bài · Analytics</div>
+              <div style={{ fontWeight: 600 }}>Đổi tài khoản</div>
+              <div className="tiny faint">Quay lại màn hình chọn vai trò</div>
             </div>
-            {isTeacher && <Check size={16} className="faint" />}
           </button>
-          <div className="menu-sep" />
-          <div className="menu-label">Link của từng học sinh</div>
-          {db.students.map((s) => {
-            const p = pendingOf(s.id);
-            const d = doingOf(s.id);
-            return (
-              <button
-                key={s.id}
-                className={cx('menu-item', currentStudent?.id === s.id && 'on')}
-                onClick={() => {
-                  navigate(`/s/${s.slug}`);
-                  setOpen(false);
-                }}
-              >
-                <Avatar name={s.name} color={s.color} />
-                <div className="grow">
-                  <div style={{ fontWeight: 600 }}>{s.name}</div>
-                  <div className="tiny faint">/s/{s.slug} · Lớp {s.grade}</div>
-                </div>
-                {p > 0 && <span className="chip accent">{p} mới</span>}
-                {d > 0 && (
-                  <span className="chip ochre">
-                    <span className="dot live" /> đang làm
-                  </span>
-                )}
-              </button>
-            );
-          })}
-          {db.students.length === 0 && <div className="small faint" style={{ padding: '6px 10px' }}>Chưa có học sinh nào.</div>}
         </div>
       )}
     </div>
@@ -213,7 +251,7 @@ export function TopBar() {
   const st = seg[0] === 's' ? db.students.find((s) => s.slug === seg[1]) : undefined;
   return (
     <header className="topbar">
-      <div className="brand" onClick={() => navigate(st ? `/s/${st.slug}` : '/teacher')}>
+      <div className="brand" onClick={() => navigate(st ? `/s/${st.slug}` : '/')}>
         <span className="brand-mark">
           <BookOpen size={16} />
         </span>
@@ -222,7 +260,7 @@ export function TopBar() {
       <div className="topbar-spacer" />
       <SyncPill />
       <AmbientPlayer />
-      <QuickSwitcher />
+      <AccountMenu />
     </header>
   );
 }

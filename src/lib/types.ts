@@ -24,6 +24,8 @@ export interface Unit {
   description?: string;
   grammar: string; // markdown
   createdAt: number;
+  /** owner teacher; null/undefined = shared sample library visible to every teacher */
+  teacherId?: string | null;
 }
 
 export interface Word {
@@ -57,6 +59,22 @@ export interface Student {
   streakDays: number;
   /** YYYY-MM-DD (local) of the last completed assignment */
   lastStudyDate: string | null;
+  /** the class (teacher) this student belongs to */
+  teacherId: string | null;
+  /** how the profile was created: by the teacher, or by the student entering the class code */
+  joinedVia?: 'teacher' | 'code';
+}
+
+export interface Teacher {
+  id: string;
+  name: string;
+  /** login name or email, lowercase */
+  username: string;
+  /** class code, uppercase, unique (e.g. THAYHUY, GV-6829) */
+  code: string;
+  createdAt: number;
+  /** Local Demo only: sha256("inkwell:<username>:<password>"). Never stored in Supabase tables readable by clients. */
+  passwordHash?: string;
 }
 
 export type Mode = 'match' | 'quiz' | 'type';
@@ -83,6 +101,7 @@ export interface AssignmentResult {
 export interface Assignment {
   id: string;
   studentId: string;
+  teacherId?: string | null;
   title: string;
   kind: 'standard' | 'weak';
   sourceLabel: string;

@@ -4,6 +4,7 @@ import type { Unit, Word } from '../lib/types';
 import { useDB } from '../lib/store';
 import { addUnit, deleteUnit, deleteWord, updateStudent, updateUnit } from '../lib/actions';
 import { navigate } from '../lib/router';
+import { getTeacherSession } from '../lib/accounts';
 import { htmlToMarkdown, readDocx } from '../lib/ai';
 import { renderMarkdown } from '../lib/markdown';
 import { Avatar, Empty, Modal, confirmDialog, toast } from '../components/ui';
@@ -110,7 +111,7 @@ function UnitForm({ grade, unit, onClose }: { grade: number; unit?: Unit; onClos
       updateUnit(unit.id, { grade: g, number: num, title: title.trim(), description: desc.trim() });
       toast('Đã cập nhật Unit', 'sage');
     } else {
-      const id = addUnit({ grade: g, number: num, title: title.trim(), description: desc.trim() });
+      const id = addUnit({ grade: g, number: num, title: title.trim(), description: desc.trim(), teacherId: getTeacherSession()?.teacher.id ?? null });
       toast(`Đã tạo Lớp ${g} · Unit ${num}`, 'sage');
       navigate(`/teacher/unit/${id}`);
     }
@@ -177,6 +178,8 @@ export function UnitPage({ unitId, tab }: { unitId: string; tab: string }) {
     );
   }
   const words = db.words.filter((w) => w.unitId === unit.id);
+  // shared sample library (no owner) is used by every class → read-only; teachers edit only their own units
+  const shared = !unit.teacherId;
   const go = (t: string) => navigate(`/teacher/unit/${unit.id}?tab=${t}`, { replace: true });
   const t = ['vocab', 'grammar', 'practice'].includes(tab) ? tab : 'vocab';
   return (
@@ -192,6 +195,11 @@ export function UnitPage({ unitId, tab }: { unitId: string; tab: string }) {
           <h1 className="page-title">{unit.title}</h1>
           <p className="page-sub">{unit.description}</p>
         </div>
+        {shared ? (
+          <span className="chip blue" title="Unit trong kho mẫu dùng chung cho mọi giáo viên — chỉ xem, không sửa/xóa">
+            Kho mẫu dùng chung · chỉ xem
+          </span>
+        ) : (
         <div className="row-wrap">
           <button className="btn" onClick={() => setEditUnit(true)}>
             <PenSquare size={16} /> Sửa
@@ -209,6 +217,7 @@ export function UnitPage({ unitId, tab }: { unitId: string; tab: string }) {
             <Trash2 size={16} />
           </button>
         </div>
+        )}
       </div>
       <div className="tabs">
         <button className={cx('tab', t === 'vocab' && 'on')} onClick={() => go('vocab')}>
@@ -223,11 +232,18 @@ export function UnitPage({ unitId, tab }: { unitId: string; tab: string }) {
       </div>
       {t === 'vocab' && (
         <div className="stack">
-          <div className="row-wrap">
-            <button className="btn primary" onClick={() => setImporting(true)}>
-              <Plus size={16} /> Thêm từ mới (gõ tay / .docx / dán)
-            </button>
-          </div>
+          {shared ? (
+            <p className="small muted">
+              Đây là Unit trong kho mẫu dùng chung cho mọi giáo viên nên chỉ xem được. Muốn soạn từ vựng riêng, hãy bấm “Tạo Unit mới” trong Kho Học Liệu; hoặc thêm từ riêng
+              trực tiếp vào hồ sơ từng học sinh.
+            </p>
+          ) : (
+            <div className="row-wrap">
+              <button className="btn primary" onClick={() => setImporting(true)}>
+                <Plus size={16} /> Thêm từ mới (gõ tay / .docx / dán)
+              </button>
+            </div>
+          )}
           {words.length === 0 ? (
             <div className="card">
               <Empty icon={<BookOpen size={24} />} title="Unit này chưa có từ nào">
@@ -239,18 +255,29 @@ export function UnitPage({ unitId, tab }: { unitId: string; tab: string }) {
               words={words}
               units={db.units}
               showUnit={false}
-              onEdit={setEditing}
-              onDelete={async (w) => {
-                if (await confirmDialog(`Xóa từ “${w.word}”?`, 'Từ này sẽ bị gỡ khỏi Kho Chung và các bài tập chưa hoàn thành.', 'Xóa từ')) {
-                  deleteWord(w.id);
-                  toast('Đã xóa từ');
-                }
-              }}
+              onEdit={shared ? undefined : setEditing}
+              onDelete={
+                shared
+                  ? undefined
+                  : async (w) => {
+                      if (await confirmDialog(`Xóa từ “${w.word}”?`, 'Từ này sẽ bị gỡ khỏi Unit và các bài tập chưa hoàn thành.', 'Xóa từ')) {
+                        deleteWord(w.id);
+                        toast('Đã xóa từ');
+                      }
+                    }
+              }
             />
           )}
         </div>
       )}
-      {t === 'grammar' && <GrammarEditor unit={unit} />}
+      {t === 'grammar' &&
+        (shared ? (
+          <div className="card">
+            {unit.grammar.trim() ? <div className="prose" dangerouslySetInnerHTML={{ __html: renderMarkdown(unit.grammar) }} /> : <Empty icon={<BookOpen size={22} />} title="Chưa có nội dung ngữ pháp" />}
+          </div>
+        ) : (
+          <GrammarEditor unit={unit} />
+        ))}
       {t === 'practice' && <PracticeInfo unit={unit} wordCount={words.length} />}
       {importing && (
         <ImportWords unitId={unit.id} ownerStudentId={null} topic={words[0]?.topic || unit.title} title={`Thêm từ mới · Unit ${unit.number}: ${unit.title}`} onClose={() => setImporting(false)} />

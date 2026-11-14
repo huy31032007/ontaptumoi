@@ -1,5 +1,5 @@
 import type { DB } from './store';
-import type { Assignment, Pos, Student, Unit, Word, WordStat } from './types';
+import type { Assignment, Pos, Student, Teacher, Unit, Word, WordStat } from './types';
 import { applyResultToStats } from './progress';
 import { localDate, makeCloze } from './utils';
 
@@ -282,6 +282,23 @@ metropolitan|adj|/ˌmetrəˈpɒlɪtən/|thuộc đô thị lớn|Ha Noi is a bus
   },
 ];
 
+/**
+ * Demo teacher account for testing: login "thayhuy" / password "thayhuy123", class code THAYHUY.
+ * passwordHash = sha256("inkwell:thayhuy:thayhuy123") — Local Demo only (Supabase uses bcrypt in teacher_secrets).
+ */
+/** id used by v0.5 Local Demo caches (migrated on load) */
+export const LEGACY_DEMO_TEACHER_ID = 'gv-thayhuy';
+
+export const DEMO_TEACHER: Teacher = {
+  /** same UUID as the auth.users row created by supabase/schema.sql, so seeded data belongs to this account in the cloud too */
+  id: '0a1b2c3d-0000-4000-8000-0000000000a1',
+  name: 'Thầy Huy',
+  username: 'thayhuy',
+  code: 'THAYHUY',
+  createdAt: Date.UTC(2026, 9, 1),
+  passwordHash: 'e34ba1a23e1e0d46c8633d9b69a32095fcfa7ea827259ee780c735c32f343a6f',
+};
+
 const STUDENT_COLORS = ['#D97736', '#3B7A57', '#8A6BB8', '#3A7CA5', '#C85A53', '#B08A2E'];
 
 const DAY = 86400000;
@@ -332,9 +349,9 @@ export function buildSeed(): DB {
   const id = (key: string, n: number) => `w${key}-${n}`;
 
   const students: Student[] = [
-    { id: 'st-minh-anh', slug: 'minh-anh', name: 'Nguyễn Minh Anh', grade: 8, unitIds: ['u8-1', 'u8-2', 'u8-3'], color: STUDENT_COLORS[0], createdAt: now - 20 * DAY, streakDays: 3, lastStudyDate: localDate(now - DAY) },
-    { id: 'st-bao-ngoc', slug: 'bao-ngoc', name: 'Trần Bảo Ngọc', grade: 7, unitIds: ['u7-1', 'u7-2'], color: STUDENT_COLORS[1], createdAt: now - 18 * DAY, streakDays: 1, lastStudyDate: localDate(now - 4 * DAY) },
-    { id: 'st-gia-huy', slug: 'gia-huy', name: 'Lê Gia Huy', grade: 9, unitIds: ['u9-1', 'u9-2'], color: STUDENT_COLORS[3], createdAt: now - 15 * DAY, streakDays: 5, lastStudyDate: localDate(now) },
+    { id: 'st-minh-anh', slug: 'minh-anh', name: 'Nguyễn Minh Anh', grade: 8, unitIds: ['u8-1', 'u8-2', 'u8-3'], color: STUDENT_COLORS[0], createdAt: now - 20 * DAY, streakDays: 3, lastStudyDate: localDate(now - DAY), teacherId: DEMO_TEACHER.id, joinedVia: 'teacher' },
+    { id: 'st-bao-ngoc', slug: 'bao-ngoc', name: 'Trần Bảo Ngọc', grade: 7, unitIds: ['u7-1', 'u7-2'], color: STUDENT_COLORS[1], createdAt: now - 18 * DAY, streakDays: 1, lastStudyDate: localDate(now - 4 * DAY), teacherId: DEMO_TEACHER.id, joinedVia: 'code' },
+    { id: 'st-gia-huy', slug: 'gia-huy', name: 'Lê Gia Huy', grade: 9, unitIds: ['u9-1', 'u9-2'], color: STUDENT_COLORS[3], createdAt: now - 15 * DAY, streakDays: 5, lastStudyDate: localDate(now), teacherId: DEMO_TEACHER.id, joinedVia: 'code' },
   ];
 
   // Personal words (teacher-added directly to a profile)
@@ -369,6 +386,7 @@ export function buildSeed(): DB {
   const ma1Words = byKey['8-1'].map((w) => w.id);
   const ma1: Assignment = {
     id: 'as-ma-1',
+    teacherId: DEMO_TEACHER.id,
     studentId: 'st-minh-anh',
     title: 'Ôn tập Unit 1 – Leisure Time',
     kind: 'standard',
@@ -398,6 +416,7 @@ export function buildSeed(): DB {
 
   assignments.push({
     id: 'as-ma-2',
+    teacherId: DEMO_TEACHER.id,
     studentId: 'st-minh-anh',
     title: 'Từ mới Unit 2 – Life in the Countryside',
     kind: 'standard',
@@ -415,6 +434,7 @@ export function buildSeed(): DB {
   const bn1Words = byKey['7-1'].map((w) => w.id);
   const bn1: Assignment = {
     id: 'as-bn-1',
+    teacherId: DEMO_TEACHER.id,
     studentId: 'st-bao-ngoc',
     title: 'Ôn tập Unit 1 – Hobbies',
     kind: 'standard',
@@ -443,6 +463,7 @@ export function buildSeed(): DB {
   assignments.push(bn1);
   assignments.push({
     id: 'as-bn-2',
+    teacherId: DEMO_TEACHER.id,
     studentId: 'st-bao-ngoc',
     title: 'Ôn lại 2 từ hay sai',
     kind: 'weak',
@@ -460,6 +481,7 @@ export function buildSeed(): DB {
   const gh1Words = byKey['9-2'].slice(0, 8).map((w) => w.id);
   const gh1: Assignment = {
     id: 'as-gh-1',
+    teacherId: DEMO_TEACHER.id,
     studentId: 'st-gia-huy',
     title: 'Kiểm tra Unit 2 – City Life',
     kind: 'standard',
@@ -488,6 +510,7 @@ export function buildSeed(): DB {
   assignments.push(gh1);
   assignments.push({
     id: 'as-gh-2',
+    teacherId: DEMO_TEACHER.id,
     studentId: 'st-gia-huy',
     title: 'Tổng ôn Unit 1 + Unit 2',
     kind: 'standard',
@@ -506,6 +529,7 @@ export function buildSeed(): DB {
     units,
     words,
     students,
+    teachers: [{ ...DEMO_TEACHER }],
     assignments,
     stats,
     runs: {},

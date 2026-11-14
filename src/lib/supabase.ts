@@ -32,13 +32,24 @@ const fetchWithKeepalive: typeof fetch = (input, init) => {
   return fetch(input, keepalive && small ? { ...init, keepalive: true } : init);
 };
 
-export const supabase: SupabaseClient | null = supabaseConfigured
-  ? createClient(url, anonKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-      realtime: { params: { eventsPerSecond: 20 } },
-      global: { fetch: fetchWithKeepalive },
-    })
-  : null;
+const makeClient = (storageKey: string) =>
+  createClient(url, anonKey, {
+    auth: { persistSession: true, autoRefreshToken: true, storageKey, detectSessionInUrl: false },
+    realtime: { params: { eventsPerSecond: 20 } },
+    global: { fetch: fetchWithKeepalive },
+  });
+
+/**
+ * Two independent auth sessions so a teacher and a student can use the same browser (e.g. testing in two tabs):
+ *  • teacher client — Supabase Auth email/password session
+ *  • student client — Supabase Auth anonymous session (one per device), linked to a student profile
+ */
+export const teacherClient: SupabaseClient | null = supabaseConfigured ? makeClient('inkwell-auth-teacher') : null;
+export const studentClient: SupabaseClient | null = supabaseConfigured ? makeClient('inkwell-auth-student') : null;
+/** truthy when cloud mode is on (kept for `if (supabase)` checks); default client = teacher */
+export const supabase: SupabaseClient | null = teacherClient;
+export type AuthRole = 'teacher' | 'student';
+export const clientFor = (role: AuthRole): SupabaseClient => (role === 'teacher' ? teacherClient : studentClient)!;
 
 /** Short, non-secret identifier for the project (used to namespace the local cache). */
 export const supabaseProjectRef = supabaseConfigured ? new URL(url).hostname.split('.')[0] : '';

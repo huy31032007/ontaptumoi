@@ -85,18 +85,31 @@ function uniqueSlug(d: DB, base: string, exceptId?: string) {
   return slug;
 }
 
-export function createStudent(name: string, grade: number): Student {
+export interface NewStudentOptions {
+  teacherId: string | null;
+  joinedVia?: Student['joinedVia'];
+  /** units to attach (defaults to every unit of the grade visible to that teacher) */
+  unitIds?: string[];
+  /** add a random tail to the link (/s/an-k3f9) so private links can't be guessed from names */
+  randomSuffix?: boolean;
+}
+
+export function createStudent(name: string, grade: number, opts: NewStudentOptions): Student {
   const d0 = getDB();
+  const base = opts.randomSuffix ? `${name}-${Math.random().toString(36).slice(2, 6)}` : name;
   const st: Student = {
     id: uid('st'),
-    slug: uniqueSlug(d0, name),
+    slug: uniqueSlug(d0, base),
     name: name.trim(),
     grade,
-    unitIds: d0.units.filter((u) => u.grade === grade).map((u) => u.id),
-    color: STUDENT_COLORS[d0.students.length % STUDENT_COLORS.length],
+    unitIds:
+      opts.unitIds ?? d0.units.filter((u) => u.grade === grade && (!u.teacherId || u.teacherId === opts.teacherId)).map((u) => u.id),
+    color: STUDENT_COLORS[d0.students.filter((x) => x.teacherId === opts.teacherId).length % STUDENT_COLORS.length],
     createdAt: Date.now(),
     streakDays: 0,
     lastStudyDate: null,
+    teacherId: opts.teacherId,
+    joinedVia: opts.joinedVia ?? 'teacher',
   };
   update((d) => {
     d.students.push(st);
@@ -147,6 +160,7 @@ export function createAssignment(a: NewAssignment): string {
     d.assignments.push({
       id,
       studentId: a.studentId,
+      teacherId: d.students.find((x) => x.id === a.studentId)?.teacherId ?? null,
       title: a.title.trim() || 'Bài tập mới',
       kind: a.kind,
       sourceLabel: a.sourceLabel,

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BookMarked,
@@ -36,6 +36,10 @@ import { SeedButton, SeedCard, SetupGuide } from '../components/SyncUI';
 import { useSyncStatus } from '../lib/sync';
 import { supabaseProjectRef } from '../lib/supabase';
 import { deleteWord } from '../lib/actions';
+import { changeTeacherPassword, getTeacherSession } from '../lib/accounts';
+import { DEMO_TEACHER } from '../lib/seed';
+import { ClassCodeCard } from '../components/Auth';
+import type { Student } from '../lib/types';
 
 export function TeacherApp() {
   const loc = useLocation();
@@ -44,6 +48,7 @@ export function TeacherApp() {
   const db = useDB();
   const section = seg[1] || 'overview';
   const live = db.assignments.filter((a) => a.status === 'in_progress').length;
+  useNewStudentAlerts(db.students);
 
   const nav = [
     { id: 'overview', label: 'Tổng quan', icon: <LayoutDashboard size={17} />, to: '/teacher' },
@@ -66,6 +71,7 @@ export function TeacherApp() {
     <div className="shell">
       <aside className="sidebar">
         <div className="sidebar-label">Giáo viên</div>
+        <ClassCodeCard compact />
         {nav.map((n) => {
           const active = (n.match || [n.id]).includes(section) || (n.id === 'overview' && section === 'overview');
           return (
@@ -110,13 +116,14 @@ function Overview() {
       <div className="page-head">
         <div>
           <div className="eyebrow">Bảng điều khiển</div>
-          <h1 className="page-title">Chào cô/thầy 👋</h1>
+          <h1 className="page-title">Chào {teacherName()} 👋</h1>
           <p className="page-sub">Theo dõi tiến độ, giao bài và xem phân tích của từng học sinh theo thời gian thực.</p>
         </div>
         <button className="btn primary" onClick={() => navigate('/teacher/students?new=1')}>
           <Plus size={16} /> Thêm học sinh
         </button>
       </div>
+      <ClassCodeCard />
       <SeedCard />
       <div className="grid grid-4 mb-24">
         <div className="card stat">
@@ -188,7 +195,9 @@ function Overview() {
           })}
           {db.students.length === 0 && (
             <div className="card">
-              <Empty icon={<Users size={24} />} title="Chưa có học sinh" />
+              <Empty icon={<Users size={24} />} title="Chưa có học sinh">
+                Gửi Mã Giáo Viên cho học sinh để các em tự vào lớp.
+              </Empty>
             </div>
           )}
         </div>
@@ -236,17 +245,22 @@ function StudentsList() {
     <div className="fade-in">
       <div className="page-head">
         <div>
-          <div className="eyebrow">Hồ sơ riêng biệt</div>
+          <div className="eyebrow">Lớp của bạn</div>
           <h1 className="page-title">Học sinh</h1>
-          <p className="page-sub">Mỗi học sinh có link truy cập cố định — mở là vào thẳng không gian học tập, không cần đăng nhập.</p>
+          <p className="page-sub">Học sinh tự vào lớp bằng Mã Giáo Viên (hoặc link mời). Mỗi em có thêm link riêng cố định để vào thẳng không gian học tập.</p>
         </div>
         <button className="btn primary" onClick={() => setCreating(true)}>
           <Plus size={16} /> Thêm học sinh
         </button>
       </div>
+      <ClassCodeCard />
       <div className="grid grid-3">
-        {db.students.map((s) => {
+        {db.students
+          .slice()
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .map((s) => {
           const link = studentLink(s.slug);
+          const isNew = s.joinedVia === 'code' && Date.now() - s.createdAt < 24 * 3600e3;
           const pending = db.assignments.filter((a) => a.studentId === s.id && a.status === 'pending').length;
           const doing = db.assignments.filter((a) => a.studentId === s.id && a.status === 'in_progress').length;
           return (
@@ -259,6 +273,8 @@ function StudentsList() {
                   </div>
                   <div className="row-wrap mt-8">
                     <span className="chip ink">Lớp {s.grade}</span>
+                    {isNew && <span className="chip new">Mới vào lớp</span>}
+                    {s.joinedVia === 'code' && !isNew && <span className="chip">tự vào bằng mã</span>}
                     {pending > 0 && <span className="chip accent">{pending} chờ nhận</span>}
                     {doing > 0 && (
                       <span className="chip ochre">
@@ -290,7 +306,9 @@ function StudentsList() {
       </div>
       {db.students.length === 0 && (
         <div className="card">
-          <Empty icon={<Users size={24} />} title="Chưa có học sinh nào" />
+          <Empty icon={<Users size={24} />} title="Chưa có học sinh nào">
+            Gửi Mã Giáo Viên hoặc link mời ở trên cho học sinh — các em vào lớp là tên sẽ hiện ở đây ngay lập tức.
+          </Empty>
         </div>
       )}
       {creating && <CreateStudent onClose={() => setCreating(false)} />}
@@ -305,7 +323,7 @@ function CreateStudent({ onClose }: { onClose: () => void }) {
   const n = db.units.filter((u) => u.grade === grade).length;
   const submit = () => {
     if (!name.trim()) return toast('Hãy nhập tên học sinh', 'coral');
-    const st = createStudent(name, grade);
+    const st = createStudent(name, grade, { teacherId: getTeacherSession()?.teacher.id ?? null });
     toast(`Đã tạo hồ sơ ${st.name} — link: /s/${st.slug}`, 'sage', 3500);
     onClose();
     navigate(`/teacher/students/${st.id}`);
@@ -382,8 +400,9 @@ function VocabPage() {
         words={words}
         units={db.units}
         stats={student ? db.stats[student.id] || {} : undefined}
-        onEdit={setEditing}
+        onEdit={(w) => (isOwnWord(db, w) ? setEditing(w) : toast('Từ trong kho mẫu dùng chung chỉ xem được — không sửa/xóa.', 'ink', 3500))}
         onDelete={async (w) => {
+          if (!isOwnWord(db, w)) return toast('Từ trong kho mẫu dùng chung chỉ xem được — không sửa/xóa.', 'ink', 3500);
           if (await confirmDialog(`Xóa từ “${w.word}”?`, 'Từ sẽ bị gỡ khỏi kho và các bài tập chưa hoàn thành.', 'Xóa từ')) {
             deleteWord(w.id);
             toast('Đã xóa từ');
@@ -417,7 +436,11 @@ function CloudCard() {
           </p>
           {sync.error && <p className="small mt-8" style={{ color: 'var(--coral)' }}>{sync.error}</p>}
           <div className="row-wrap mt-16">
-            <SeedButton label="Nạp (bổ sung) dữ liệu mẫu lên Supabase" />
+            {getTeacherSession()?.teacher.id === DEMO_TEACHER.id ? (
+              <SeedButton label="Nạp (bổ sung) dữ liệu mẫu lên Supabase" />
+            ) : (
+              <span className="tiny faint">Dữ liệu mẫu thuộc lớp THAYHUY — chỉ tài khoản mẫu mới nạp lại được.</span>
+            )}
           </div>
           <p className="tiny faint mt-8">Nạp mẫu chỉ thêm/cập nhật các dòng mẫu, không xóa dữ liệu bạn đã tạo.</p>
         </>
@@ -531,6 +554,7 @@ function SettingsPage() {
               </label>
             </div>
           </div>
+          <PasswordCard />
           <CloudCard />
           <div className="card">
             <div className="card-title">
@@ -555,9 +579,11 @@ function SettingsPage() {
               >
                 <Download size={16} /> Xuất dữ liệu
               </button>
-              <button className="btn" onClick={() => fileRef.current?.click()}>
-                <Upload size={16} /> Nhập dữ liệu
-              </button>
+              {sync.mode === 'local' && (
+                <button className="btn" onClick={() => fileRef.current?.click()}>
+                  <Upload size={16} /> Nhập dữ liệu
+                </button>
+              )}
               <input
                 ref={fileRef}
                 type="file"
@@ -575,6 +601,7 @@ function SettingsPage() {
                   e.target.value = '';
                 }}
               />
+              {sync.mode === 'local' && (
               <button
                 className="btn danger"
                 onClick={async () => {
@@ -594,10 +621,81 @@ function SettingsPage() {
               >
                 <RotateCcw size={16} /> Khôi phục dữ liệu mẫu
               </button>
+              )}
             </div>
+            {sync.mode === 'cloud' && (
+              <p className="tiny faint mt-8">Trên Supabase, nhập file và khôi phục dữ liệu mẫu bị tắt vì sẽ ảnh hưởng tới lớp của các giáo viên khác.</p>
+            )}
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+
+function teacherName() {
+  return getTeacherSession()?.teacher.name ?? 'thầy/cô';
+}
+
+/** Realtime: a student who just joined with the class code → toast on the teacher dashboard. */
+function useNewStudentAlerts(students: Student[]) {
+  const seen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!seen.current) {
+      seen.current = new Set(students.map((s) => s.id)); // don't alert for the existing class on first load
+      return;
+    }
+    for (const s of students) {
+      if (seen.current.has(s.id)) continue;
+      seen.current.add(s.id);
+      // only real "just joined" events (not students that merely appear after a scope reload)
+      if (s.joinedVia === 'code' && Date.now() - s.createdAt < 2 * 60_000) toast(`🎉 Học sinh mới vào lớp: ${s.name} (Lớp ${s.grade}) — có thể giao bài ngay`, 'sage', 6000);
+    }
+  }, [students]);
+}
+
+/** Words a teacher may edit: personal words of their students, or words in units they own (not the shared library). */
+function isOwnWord(d: { units: { id: string; teacherId?: string | null }[] }, w: Word) {
+  if (w.ownerStudentId) return true;
+  return !!d.units.find((u) => u.id === w.unitId)?.teacherId;
+}
+
+function PasswordCard() {
+  const [oldPw, setOldPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ses = getTeacherSession();
+  if (!ses) return null;
+  const save = async () => {
+    setBusy(true);
+    try {
+      await changeTeacherPassword(ses.teacher.id, oldPw, newPw);
+      toast('Đã đổi mật khẩu', 'sage');
+      setOldPw('');
+      setNewPw('');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Không đổi được mật khẩu', 'coral', 4000);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="card">
+      <div className="card-title">
+        <KeyRound size={18} /> Tài khoản · {ses.teacher.name}
+      </div>
+      <p className="card-sub">
+        Đăng nhập: <b>{ses.teacher.username}</b> · Mã lớp <b>{ses.teacher.code}</b>
+        {ses.teacher.id === DEMO_TEACHER.id && ' · ⚠️ tài khoản mẫu có mật khẩu công khai — hãy đổi mật khẩu khi dùng thật.'}
+      </p>
+      <div className="grid grid-2 mt-16">
+        <input className="input" type="password" placeholder="Mật khẩu hiện tại" value={oldPw} onChange={(e) => setOldPw(e.target.value)} autoComplete="current-password" />
+        <input className="input" type="password" placeholder="Mật khẩu mới (≥ 6 ký tự)" value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="new-password" />
+      </div>
+      <button className="btn mt-16" disabled={busy || !oldPw || newPw.length < 6} onClick={() => void save()}>
+        Đổi mật khẩu
+      </button>
     </div>
   );
 }

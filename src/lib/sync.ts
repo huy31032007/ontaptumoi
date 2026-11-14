@@ -22,7 +22,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import type { RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/supabase-js';
-import { supabase, setKeepaliveFetch } from './supabase';
+import { supabase, setKeepaliveFetch, clientFor, type AuthRole } from './supabase';
 import { STORAGE_KEY, applyRemote, emptyDB, getDB, onLocalChange, replaceDB, type DB, type StoredRun } from './store';
 import { buildSeed } from './seed';
 import type { Assignment, AssignmentResult, Mode, Pos, Student, Unit, Word, WordStat } from './types';
@@ -102,20 +102,23 @@ const NUM_TO_LEVEL: Record<number, WordStat['level']> = { 0: 'new', 50: 'learnin
 
 const unitRow = (u: Unit): Row => ({
   id: u.id, grade: u.grade, unit_number: u.number, title: u.title, topic: u.topic || '', description: u.description || '',
-  grammar_content: u.grammar || '', created_at: isoReq(u.createdAt),
+  grammar_content: u.grammar || '', created_at: isoReq(u.createdAt), teacher_id: u.teacherId ?? null,
 });
 const rowToUnit = (r: Row): Unit => ({
   id: r.id, grade: Number(r.grade), number: Number(r.unit_number), title: String(r.title), topic: (r.topic as string) || undefined,
   description: (r.description as string) || '', grammar: (r.grammar_content as string) || '', createdAt: ms(r.created_at) || Date.now(),
+  teacherId: (r.teacher_id as string) || null,
 });
 const studentRow = (s: Student): Row => ({
   id: s.id, name: s.name, slug: s.slug, grade: s.grade, assigned_unit_ids: s.unitIds, streak_days: s.streakDays || 0,
   last_study_date: s.lastStudyDate || null, color: s.color, created_at: isoReq(s.createdAt),
+  teacher_id: s.teacherId ?? null, joined_via: s.joinedVia || 'teacher',
 });
 const rowToStudent = (r: Row): Student => ({
   id: r.id, name: String(r.name), slug: String(r.slug), grade: Number(r.grade), unitIds: (r.assigned_unit_ids as string[]) || [],
   streakDays: Number(r.streak_days) || 0, lastStudyDate: (r.last_study_date as string) || null, color: String(r.color || '#D97736'),
-  createdAt: ms(r.created_at) || Date.now(),
+  createdAt: ms(r.created_at) || Date.now(), teacherId: (r.teacher_id as string) || null,
+  joinedVia: (r.joined_via as Student['joinedVia']) || 'teacher',
 });
 const wordRow = (w: Word): Row => ({
   id: w.id, unit_id: w.unitId, custom_student_id: w.ownerStudentId, word: w.word, part_of_speech: w.pos, ipa: w.ipa, meaning: w.meaning,
@@ -140,7 +143,7 @@ const rowToProgress = (r: Row): WordStat => ({
 function assignmentRow(a: Assignment, run: StoredRun | undefined): Row {
   const live = run?.state;
   return {
-    id: a.id, student_id: a.studentId, title: a.title, kind: a.kind, source_label: a.sourceLabel, unit_ids: a.unitIds || [],
+    id: a.id, student_id: a.studentId, teacher_id: a.teacherId ?? null, title: a.title, kind: a.kind, source_label: a.sourceLabel, unit_ids: a.unitIds || [],
     word_ids: a.wordIds, filter_strategy: a.filterStrategy || (a.kind === 'weak' ? 'weak' : 'smart'), modes_order: a.modes,
     mode_word_ids: a.modeWordIds || {}, assigned_at: isoReq(a.createdAt),
     // ── student-owned ──
@@ -162,7 +165,7 @@ function rowToAssignment(r: Row): { a: Assignment; run: StoredRun | null } {
   const ss = r.session_state as StoredRun | null;
   return {
     a: {
-      id: r.id, studentId: String(r.student_id), title: String(r.title), kind: (r.kind as Assignment['kind']) || 'standard',
+      id: r.id, studentId: String(r.student_id), teacherId: (r.teacher_id as string) || null, title: String(r.title), kind: (r.kind as Assignment['kind']) || 'standard',
       sourceLabel: String(r.source_label || ''), unitIds: (r.unit_ids as string[]) || [],
       filterStrategy: (r.filter_strategy as Assignment['filterStrategy']) || 'smart', wordIds: (r.word_ids as string[]) || [],
       modes: ((r.modes_order as string[]) || []) as Mode[], modeWordIds: (r.mode_word_ids as Assignment['modeWordIds']) || {},
@@ -197,8 +200,15 @@ interface Op {
   kind: 'insert' | 'patch';
   row: Row;
   seq: number;
+  /** which auth session wrote it (RLS) — sent with the matching Supabase client */
+  role?: AuthRole;
 }
-type Outbox = Record<Table, { ops: Record<string, Op>; del: string[] }>;
+type Outbox = Record<Table, { ops: Record<string, Op>; del: string[]; delRole?: Record<string, AuthRole> }>;
+/** role of the screen currently producing edits */
+let activeRole: AuthRole = 'teacher';
+// ops from older outboxes have no role: they were written by the teacher screens
+const sbFor = (role?: AuthRole) => clientFor(role ?? 'teacher');
+const sbActive = () => clientFor(activeRole);
 const blank = (): Outbox => ({
   units: { ops: {}, del: [] }, students: { ops: {}, del: [] }, vocabulary: { ops: {}, del: [] },
   assignments: { ops: {}, del: [] }, student_word_progress: { ops: {}, del: [] },
@@ -234,7 +244,7 @@ function readOutbox(key: string): Outbox | null {
     if (!raw) return null;
     const o = JSON.parse(raw) as Outbox;
     const b = blank();
-    for (const t of TABLES) if (o[t]) b[t] = { ops: o[t].ops || {}, del: o[t].del || [] };
+    for (const t of TABLES) if (o[t]) b[t] = { ops: o[t].ops || {}, del: o[t].del || [], delRole: o[t].delRole || {} };
     return b;
   } catch {
     return null;
@@ -247,7 +257,10 @@ function mergeOutbox(into: Outbox, from: Outbox) {
       if (!cur) into[t].ops[id] = { ...op, seq: ++seq };
       else cur.row = { ...op.row, ...cur.row }; // ours is newer
     }
-    for (const id of from[t].del) if (!into[t].del.includes(id)) into[t].del.push(id);
+    for (const id of from[t].del) {
+      if (!into[t].del.includes(id)) into[t].del.push(id);
+      if (from[t].delRole?.[id]) (into[t].delRole ||= {})[id] = from[t].delRole![id];
+    }
   }
 }
 /** Adopt outboxes of tabs that were closed with unsent changes (no heartbeat for 15 s). */
@@ -298,7 +311,7 @@ function queueInsert(t: Table, row: Row) {
   localDeletes.delete(kRev(t, row.id));
   row.rev = tick();
   if (t === 'assignments') row.session_rev = row.rev;
-  outbox[t].ops[row.id] = { kind: 'insert', row, seq: ++seq };
+  outbox[t].ops[row.id] = { kind: 'insert', row, seq: ++seq, role: activeRole };
   known.set(kRev(t, row.id), row.rev);
   if (t === 'assignments') known.set(kSes(row.id), row.rev);
 }
@@ -311,11 +324,12 @@ function queuePatch(t: Table, id: string, cols: Record<string, unknown>, clockCo
   if (cur) {
     cur.row = { ...cur.row, ...cols, [clockCol]: v };
     cur.seq = ++seq;
-  } else outbox[t].ops[id] = { kind: 'patch', row: { id, ...cols, [clockCol]: v }, seq: ++seq };
+  } else outbox[t].ops[id] = { kind: 'patch', row: { id, ...cols, [clockCol]: v }, seq: ++seq, role: activeRole };
 }
 function queueDelete(t: Table, id: string) {
   delete outbox[t].ops[id];
   if (!outbox[t].del.includes(id)) outbox[t].del.push(id);
+  (outbox[t].delRole ||= {})[id] = activeRole;
   localDeletes.add(kRev(t, id));
 }
 
@@ -421,7 +435,8 @@ function isPermanent(e: PgError): boolean {
   const c = e.code || '';
   // Only errors about THIS row's data are permanent. Config problems (42xxx: missing table/column,
   // RLS/grant; PGRST2xx: schema cache) must keep the queue intact until schema.sql is fixed.
-  return /^(22|23)/.test(c) || /^PGRST1\d\d$/.test(c);
+  // 42501 = rejected by Row Level Security for THIS row (another account's data, expired role…): drop it, don't block
+  return /^(22|23)/.test(c) || c === '42501' || /^PGRST1\d\d$/.test(c) || /row-level security/i.test(e.message || '');
 }
 function deadLetter(t: Table, id: string, e: PgError) {
   console.warn(`[sync] ${t}/${id} bị loại khỏi hàng đợi:`, e.message);
@@ -432,8 +447,14 @@ function doneOp(t: Table, op: Op) {
   if (outbox[t].ops[op.row.id]?.seq === op.seq) delete outbox[t].ops[op.row.id];
 }
 
-async function sendInserts(t: Table, ops: Op[]) {
-  const sb = supabase!;
+async function sendInserts(t: Table, all: Op[]) {
+  for (const role of ['teacher', 'student'] as AuthRole[]) {
+    const ops = all.filter((o) => (o.role ?? 'teacher') === role);
+    if (ops.length) await sendInsertsAs(t, ops, sbFor(role));
+  }
+}
+
+async function sendInsertsAs(t: Table, ops: Op[], sb: ReturnType<typeof clientFor>) {
   for (let i = 0; i < ops.length; i += 400) {
     const chunk = ops.slice(i, i + 400);
     const { error } = await sb.from(t).upsert(chunk.map((o) => o.row), { onConflict: 'id' });
@@ -474,7 +495,7 @@ async function sendInserts(t: Table, ops: Op[]) {
 async function sendPatch(t: Table, op: Op) {
   const { id, ...cols } = op.row;
   const clockCols = t === 'assignments' ? 'id,rev,session_rev' : 'id,rev';
-  const { data, error } = await supabase!.from(t).update(cols).eq('id', id).select(clockCols);
+  const { data, error } = await sbFor(op.role).from(t).update(cols).eq('id', id).select(clockCols);
   if (error) {
     if (!isPermanent(error as PgError)) throw error;
     deadLetter(t, id, error as PgError);
@@ -488,11 +509,11 @@ async function sendPatch(t: Table, op: Op) {
     (op.row.rev !== undefined && Number(kept.rev) !== op.row.rev) ||
     (op.row.session_rev !== undefined && Number(kept.session_rev) !== op.row.session_rev);
   // deleted elsewhere, or the server kept a newer version (rev trigger / monotonic status) → adopt server truth
-  if (rejected) await refetchRow(t, id);
+  if (rejected) await refetchRow(t, id, op.role);
 }
 
-async function refetchRow(t: Table, id: string) {
-  const { data, error } = await supabase!.from(t).select('*').eq('id', id);
+async function refetchRow(t: Table, id: string, role?: AuthRole) {
+  const { data, error } = await sbFor(role).from(t).select('*').eq('id', id);
   if (error) return;
   const row = (data as Row[] | null)?.[0];
   if (outbox[t].ops[id]) return; // a newer local edit is queued; it will be re-validated on its own flush
@@ -511,7 +532,6 @@ export function flushNow(): Promise<void> {
   if (!supabase) return Promise.resolve();
   if (flushing) return flushing.then(() => (pendingCount() ? flushNow() : undefined));
   flushing = (async () => {
-    const sb = supabase!;
     try {
       for (const t of TABLES) {
         const ops = Object.values(outbox[t].ops);
@@ -522,9 +542,12 @@ export function flushNow(): Promise<void> {
       }
       for (const t of DELETE_ORDER) {
         const ids = outbox[t].del.slice();
-        for (let i = 0; i < ids.length; i += 200) {
-          const { error } = await sb.from(t).delete().in('id', ids.slice(i, i + 200));
-          if (error) throw error;
+        for (const role of ['teacher', 'student'] as AuthRole[]) {
+          const mine = ids.filter((id) => (outbox[t].delRole?.[id] ?? 'teacher') === role);
+          for (let i = 0; i < mine.length; i += 200) {
+            const { error } = await sbFor(role).from(t).delete().in('id', mine.slice(i, i + 200));
+            if (error) throw error;
+          }
         }
         if (ids.length) {
           outbox[t].del = outbox[t].del.filter((x) => !ids.includes(x));
@@ -560,19 +583,26 @@ export function describe(e: unknown): string {
 
 // ───────────────────────── Hydrate ─────────────────────────
 
-export type SyncScope = { kind: 'teacher' } | { kind: 'student'; slug: string } | null;
+export type SyncScope =
+  | { kind: 'teacher'; teacherId: string }
+  /** `as`: which auth session reads it — the student's own (anonymous) one, or the teacher previewing a student */
+  | { kind: 'student'; slug: string; as: AuthRole }
+  | null;
 let scope: SyncScope = null;
 let scopedStudentId: string | null = null;
+/** teacher scope: ids of this teacher's students (to ignore other classes' Realtime events) */
+let myStudentIds = new Set<string>();
 let lastRefreshAt = 0;
 
-type Filter = 'all' | { eq: [string, string] } | { or: string };
+type Filter = 'all' | { eq: [string, string] } | { or: string } | { in: [string, string[]] };
 async function fetchAll(t: Table, f: Filter = 'all'): Promise<Row[]> {
   const out: Row[] = [];
   const page = 1000;
   for (let from = 0; ; from += page) {
-    let q = supabase!.from(t).select('*');
+    let q = sbActive().from(t).select('*');
     if (f !== 'all' && 'eq' in f) q = q.eq(f.eq[0], f.eq[1]);
     if (f !== 'all' && 'or' in f) q = q.or(f.or);
+    if (f !== 'all' && 'in' in f) q = q.in(f.in[0], f.in[1]);
     const { data, error } = await q.order('id').range(from, from + page - 1);
     if (error) throw error;
     out.push(...((data || []) as Row[]));
@@ -725,12 +755,15 @@ function mergeIncoming(t: Table, incoming: Row, current: Row | null): Row | null
 }
 
 export async function refreshFromServer(): Promise<void> {
-  if (!supabase) return;
+  if (!supabase || !scope) return; // no data scope (role screen / join page) → never replace the cache with nothing
   const startedAt = Date.now();
   const myRun = scopeRun;
   let sid: string | null = null;
   let rows: Record<Table, Row[]>;
-  if (scope?.kind === 'student') {
+  if (scope?.kind === 'student' && scope.as === 'student' && !(await sbActive().auth.getSession()).data.session) {
+    // this device has no (anonymous) identity linked to a student → nothing is readable; the page offers /join
+    rows = { units: [], students: [], vocabulary: [], student_word_progress: [], assignments: [] };
+  } else if (scope?.kind === 'student') {
     // a student device downloads only its own data (not other students' private links or progress)
     const me = await fetchAll('students', { eq: ['slug', scope.slug] });
     sid = me[0]?.id ?? null;
@@ -743,15 +776,24 @@ export async function refreshFromServer(): Promise<void> {
         ])
       : [[], [], [], []];
     rows = { units, students: me, vocabulary, student_word_progress: progress, assignments };
-  } else {
-    const [units, students, vocabulary, progress, assignments] = await Promise.all([
-      fetchAll('units'),
-      fetchAll('students'),
-      fetchAll('vocabulary'),
-      fetchAll('student_word_progress'),
-      fetchAll('assignments'),
+  } else if (scope?.kind === 'teacher') {
+    // a teacher downloads the shared library + their own class only
+    const tid = scope.teacherId;
+    const [units, students, assignments] = await Promise.all([
+      fetchAll('units', { or: `teacher_id.is.null,teacher_id.eq.${tid}` }),
+      fetchAll('students', { eq: ['teacher_id', tid] }),
+      fetchAll('assignments', { eq: ['teacher_id', tid] }),
+    ]);
+    const ids = students.map((r) => r.id);
+    const inList = ids.length ? `(${ids.map((x) => `"${x}"`).join(',')})` : '';
+    const [vocabulary, progress] = await Promise.all([
+      fetchAll('vocabulary', { or: ids.length ? `custom_student_id.is.null,custom_student_id.in.${inList}` : 'custom_student_id.is.null' }),
+      ids.length ? fetchAll('student_word_progress', { in: ['student_id', ids] }) : Promise.resolve([] as Row[]),
     ]);
     rows = { units, students, vocabulary, student_word_progress: progress, assignments };
+    myStudentIds = new Set(ids);
+  } else {
+    rows = { units: [], students: [], vocabulary: [], student_word_progress: [], assignments: [] };
   }
   if (myRun !== scopeRun) return; // route changed while fetching → a newer refresh owns the store
   scopedStudentId = sid;
@@ -773,10 +815,9 @@ export async function refreshFromServer(): Promise<void> {
         continue;
       }
       const base = localRow(next, t, op.row.id);
-      if (!base) {
-        delete outbox[t].ops[op.row.id]; // row deleted on the server → drop the stale patch (no resurrection)
-        continue;
-      }
+      // not in this snapshot: deleted on the server OR simply outside the current scope (another class/student).
+      // Keep the op — a PATCH can never resurrect a deleted row (UPDATE affects 0 rows) and in-scope edits are not lost.
+      if (!base) continue;
       applyRow(next, t, { ...base, ...op.row });
     }
     for (const id of outbox[t].del) removeRow(next, t, id);
@@ -790,6 +831,8 @@ export async function refreshFromServer(): Promise<void> {
   replaceDB(next, { push: false });
   saveOutbox();
   lastRefreshAt = startedAt;
+  // the student may have appeared on the server only now (e.g. just joined) → (re)subscribe with the right id
+  if (status.phase === 'ready') subscribeRealtime();
   const empty = scope?.kind !== 'student' && rows.units.length + rows.students.length + rows.vocabulary.length === 0 && pendingCount() === 0;
   setStatus({ remoteEmpty: empty, lastSyncedAt: Date.now() });
 }
@@ -810,6 +853,15 @@ function handleChange(t: Table, payload: RealtimePostgresChangesPayload<Record<s
   const incoming = payload.new as Row;
   if (!incoming?.id) return;
   if (localDeletes.has(kRev(t, incoming.id)) || outbox[t].del.includes(incoming.id)) return; // we deleted it
+  // teacher devices ignore other classes
+  if (scope?.kind === 'teacher') {
+    const tid = scope.teacherId;
+    if ((t === 'students' || t === 'assignments') && incoming.teacher_id !== tid) return;
+    if (t === 'units' && incoming.teacher_id && incoming.teacher_id !== tid) return;
+    if (t === 'student_word_progress' && !myStudentIds.has(String(incoming.student_id))) return;
+    if (t === 'vocabulary' && incoming.custom_student_id && !myStudentIds.has(String(incoming.custom_student_id))) return;
+    if (t === 'students') myStudentIds.add(incoming.id);
+  }
   // student devices ignore other students' personal words
   if (t === 'vocabulary' && scope?.kind === 'student' && incoming.custom_student_id && incoming.custom_student_id !== scopedStudentId) return;
   // Realtime strips large columns from >1 MB rows: never apply a truncated row — refetch instead
@@ -823,11 +875,13 @@ function handleChange(t: Table, payload: RealtimePostgresChangesPayload<Record<s
   if (t === 'students' || t === 'units' || t === 'vocabulary') setStatus({ remoteEmpty: false });
 }
 
+let channelClient: ReturnType<typeof clientFor> | null = null;
 function subscribeRealtime() {
-  const sb = supabase!;
-  const key = !scope ? '' : scope.kind === 'teacher' ? 'teacher' : `student:${scopedStudentId}`;
-  if (key === channelKey && channel) return;
-  if (channel) void sb.removeChannel(channel);
+  const sb = sbActive();
+  const key = !scope ? '' : scope.kind === 'teacher' ? `teacher:${scope.teacherId}` : `student:${scopedStudentId}`;
+  if (key === channelKey && channel && channelClient === sb) return;
+  if (channel && channelClient) void channelClient.removeChannel(channel);
+  channelClient = sb;
   channel = null;
   channelKey = key;
   if (!scope || (scope.kind === 'student' && !scopedStudentId)) {
@@ -835,7 +889,7 @@ function subscribeRealtime() {
     return;
   }
   setStatus({ realtime: 'connecting' });
-  const name = scope.kind === 'teacher' ? 'teacher-dashboard' : `student-assignments:${scopedStudentId}`;
+  const name = scope.kind === 'teacher' ? `teacher-dashboard:${scope.teacherId}` : `student-assignments:${scopedStudentId}`;
   const ch = sb.channel(name, { config: { postgres_changes_options: { wait: true } } });
   const on = (t: Table, event: '*' | 'DELETE' = '*', filter?: string) =>
     ch.on(
@@ -844,7 +898,14 @@ function subscribeRealtime() {
       (p: RealtimePostgresChangesPayload<Record<string, unknown>>) => handleChange(t, p),
     );
   if (scope.kind === 'teacher') {
-    TABLES.forEach((t) => on(t));
+    const tid = scope.teacherId;
+    on('students', '*', `teacher_id=eq.${tid}`); // a student joins with the class code → appears instantly
+    on('assignments', '*', `teacher_id=eq.${tid}`); // Accept / Mastery Loop / 100 % completion
+    on('student_word_progress'); // filtered client-side to this class
+    on('vocabulary');
+    on('units');
+    on('students', 'DELETE');
+    on('assignments', 'DELETE');
   } else {
     const sid = scopedStudentId!;
     on('assignments', '*', `student_id=eq.${sid}`); // new assignment (INSERT) + progress (UPDATE)
@@ -875,6 +936,11 @@ let started = false;
 let connectAttempt = 0;
 let scopeRun = 0;
 let scopeKey: string | null = null;
+
+/** Start the sync engine (outbox, flush, listeners) without loading any scope — e.g. on the /join page. */
+export function startSyncEngine() {
+  ensureStarted();
+}
 
 function ensureStarted() {
   if (started || !supabase) return;
@@ -935,10 +1001,18 @@ async function connect(run: number) {
 export function setSyncScope(next: SyncScope) {
   if (!supabase) return;
   ensureStarted();
-  const key = !next ? '' : next.kind === 'teacher' ? 'teacher' : `student:${next.slug}`;
+  const key = !next ? '' : next.kind === 'teacher' ? `teacher:${next.teacherId}` : `student:${next.slug}:${next.as}`;
   if (key === scopeKey) return;
   scopeKey = key;
   scope = next;
+  activeRole = !next ? activeRole : next.kind === 'teacher' ? 'teacher' : next.as;
+  if (!next) {
+    // no data scope (role screen / join page): drop Realtime, keep the engine running
+    ++scopeRun;
+    subscribeRealtime();
+    setStatus({ phase: 'ready', error: undefined });
+    return;
+  }
   void connect(++scopeRun);
 }
 

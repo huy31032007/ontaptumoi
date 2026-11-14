@@ -564,3 +564,43 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .sync-banner.error { background: var(--coral-soft); color: #8f3e38; border-bottom-color: #f3d3cf; }
 .sync-banner code { background: rgba(255,255,255,0.6); padding: 1px 5px; border-radius: 5px; font-size: 12px; }
 @media (max-width: 640px) { .sync-banner { padding: 8px 12px; flex-wrap: wrap; } }
+
+/* ───────── Accounts: role select, teacher auth, join flow, class code ───────── */
+.auth-wrap { max-width: 560px; margin: 0 auto; padding: 40px 16px 80px; display: flex; flex-direction: column; gap: 18px; }
+.auth-title { font-family: var(--serif); font-size: 34px; font-weight: 500; letter-spacing: -0.02em; line-height: 1.15; margin: 6px 0 8px; }
+.auth-card { padding: 28px; }
+.role-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 8px; }
+.role-card {
+  display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 30px 20px; border-radius: var(--r-xl);
+  border: 1.5px solid var(--line); background: var(--page); box-shadow: var(--shadow); cursor: pointer; font: inherit; color: var(--ink);
+  transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease), border-color 0.2s;
+}
+.role-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-lg); border-color: var(--accent); }
+.role-card b { font-family: var(--serif); font-size: 22px; font-weight: 600; }
+.role-ic { width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center; }
+.code-input { font-family: var(--mono); letter-spacing: 0.12em; text-transform: uppercase; font-weight: 700; }
+.code-input.big { height: 60px; font-size: 26px; text-align: center; }
+.auth-err { background: var(--coral-soft); color: #8f3e38; border-radius: 12px; padding: 10px 14px; font-size: 14px; }
+.class-code-card {
+  display: flex; gap: 18px; align-items: center; flex-wrap: wrap; padding: 22px 24px; border-radius: var(--r-xl);
+  background: linear-gradient(135deg, #2b2825, #3e3832); color: var(--page); box-shadow: var(--shadow-lg);
+}
+.class-code { font-family: var(--mono); font-size: 40px; font-weight: 700; letter-spacing: 0.1em; line-height: 1.1; margin: 4px 0 6px; }
+.code-chip {
+  display: inline-flex; align-items: center; gap: 6px; margin: 4px 12px 0; padding: 6px 10px; border-radius: 10px; border: 1px dashed var(--line-strong);
+  background: var(--page); font-family: var(--mono); font-weight: 700; font-size: 13px; letter-spacing: 0.08em; color: var(--ink); cursor: pointer;
+}
+.join-steps { display: flex; gap: 6px; margin-bottom: 18px; flex-wrap: wrap; }
+.join-steps span { font-size: 12px; font-weight: 650; padding: 5px 10px; border-radius: 999px; background: var(--margin); color: var(--ink-3); }
+.join-steps span.on { background: var(--ink); color: var(--page); }
+.join-steps span.done { background: var(--sage-soft); color: var(--sage); }
+.roster { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; background: #fcf8f2; }
+.roster summary { cursor: pointer; font-weight: 650; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.roster-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 12px; max-height: 240px; overflow-y: auto; }
+.roster-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: #fff; cursor: pointer; font: inherit; color: var(--ink); text-align: left; }
+.roster-item:hover { border-color: var(--accent); }
+.grade-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.grade-btn { height: 44px; border-radius: 12px; border: 1.5px solid var(--line); background: #fff; font: 600 14px var(--sans); color: var(--ink); cursor: pointer; }
+.grade-btn.on { border-color: var(--accent); background: var(--accent-soft); color: #9a4f1d; }
+.chip.new { background: var(--accent); color: #fff; animation: pop 0.5s var(--ease); }
+@media (max-width: 560px) { .role-grid { grid-template-columns: 1fr; } .grade-grid { grid-template-columns: repeat(3, 1fr); } .class-code { font-size: 32px; } .auth-card { padding: 20px; } }
