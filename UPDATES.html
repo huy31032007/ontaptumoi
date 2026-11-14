@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Inkwell · Nhật ký cập nhật</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --canvas: #faf6f0; --page: #fffdf9; --margin: #f3ece1; --line: #e8e0d5;
+    --ink: #2b2825; --ink-2: #6e665e; --ink-3: #9c9288;
+    --accent: #d97736; --accent-soft: #fbeee3; --sage: #3b7a57; --sage-soft: #ebf5ee;
+    --ochre: #a8661a; --ochre-soft: #fdf3e7; --coral: #c85a53; --coral-soft: #fdecec;
+    --code: #f3ece1;
+    --serif: 'Newsreader', Georgia, serif; --sans: 'Plus Jakarta Sans', -apple-system, 'Segoe UI', sans-serif;
+    --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --canvas: #1d1b19; --page: #262320; --margin: #2e2a26; --line: #3a3530;
+      --ink: #f1ebe3; --ink-2: #c4bab0; --ink-3: #8f857b;
+      --accent: #e8935a; --accent-soft: #3a2a1f; --sage: #7cc19a; --sage-soft: #1f2e25;
+      --ochre: #e0b06a; --ochre-soft: #352a1b; --coral: #e88a83; --coral-soft: #3a2222; --code: #2e2a26;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --canvas: #1d1b19; --page: #262320; --margin: #2e2a26; --line: #3a3530;
+    --ink: #f1ebe3; --ink-2: #c4bab0; --ink-3: #8f857b;
+    --accent: #e8935a; --accent-soft: #3a2a1f; --sage: #7cc19a; --sage-soft: #1f2e25;
+    --ochre: #e0b06a; --ochre-soft: #352a1b; --coral: #e88a83; --coral-soft: #3a2222; --code: #2e2a26;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--canvas); color: var(--ink); font: 15px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 40px 16px 80px; }
+  h1 { font: 500 36px/1.15 var(--serif); letter-spacing: -0.02em; margin: 6px 0 8px; }
+  h2 { font: 500 24px/1.25 var(--serif); margin: 0; }
+  h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3); margin: 18px 0 6px; }
+  .eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); font-weight: 700; }
+  .muted { color: var(--ink-2); }
+  .card { background: var(--page); border: 1px solid var(--line); border-radius: 18px; padding: 22px; box-shadow: 0 4px 20px rgba(44,40,36,.05); margin-bottom: 18px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .between { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 650; background: var(--margin); color: var(--ink-2); white-space: nowrap; }
+  .chip.sage { background: var(--sage-soft); color: var(--sage); }
+  .chip.ochre { background: var(--ochre-soft); color: var(--ochre); }
+  .chip.coral { background: var(--coral-soft); color: var(--coral); }
+  .chip.accent { background: var(--accent-soft); color: var(--accent); }
+  ul { margin: 0; padding-left: 20px; } li { margin: 3px 0; }
+  code { font-family: var(--mono); font-size: 12.5px; background: var(--code); padding: 1px 6px; border-radius: 6px; word-break: break-word; }
+  pre { font-family: var(--mono); font-size: 12.5px; background: var(--code); padding: 12px 14px; border-radius: 12px; overflow-x: auto; margin: 6px 0 0; white-space: pre; }
+  .checks { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .checks label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; font-size: 14px; font-weight: 600; }
+  .checks input { width: 17px; height: 17px; accent-color: var(--sage); }
+  button { font: 600 13px var(--sans); border: 1px solid var(--line); background: var(--page); color: var(--ink); border-radius: 9px; padding: 6px 12px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  details summary { cursor: pointer; font-weight: 600; color: var(--ink-2); margin-top: 12px; }
+  .steps { counter-reset: s; list-style: none; padding: 0; }
+  .steps li { counter-increment: s; position: relative; padding-left: 34px; margin: 10px 0; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: 1px; width: 24px; height: 24px; border-radius: 8px; background: var(--ink); color: var(--page); font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+  .warn { background: var(--ochre-soft); color: var(--ochre); border-radius: 12px; padding: 10px 14px; font-size: 14px; margin-top: 12px; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin: 18px 0 22px; }
+  .toolbar button.on { background: var(--ink); color: var(--page); border-color: var(--ink); }
+  .meta { font-size: 13px; color: var(--ink-3); }
+  @media (max-width: 600px) { h1 { font-size: 28px; } .card { padding: 16px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">Inkwell · ontaptumoi</div>
+  <h1>Nhật ký cập nhật</h1>
+  <p class="muted">Mỗi lần Claude thay đổi code, một mục mới được thêm vào đầu trang này. Claude <b>không</b> tự commit hay push — bạn xem, chạy thử, rồi tự quyết định.</p>
+
+  <div class="card">
+    <h2>Quy trình duyệt</h2>
+    <ol class="steps">
+      <li>Đọc mục mới nhất bên dưới (thay đổi gì, file nào, cách thử).</li>
+      <li>Chạy thử: <code>npm install</code> (lần đầu) → <code>npm run dev</code> → mở <code>http://localhost:5173/teacher</code>.</li>
+      <li>Tích “Đã đọc”, “Đã chạy thử”, “Sẵn sàng commit” (lưu trên máy bạn).</li>
+      <li>Tự commit & push bằng lệnh gợi ý trong từng mục. Kiểm tra <code>git status</code> để chắc chắn <code>.env</code> không bị đưa lên.</li>
+    </ol>
+    <details>
+      <summary>Lần đầu đưa dự án lên GitHub</summary>
+      <pre>git init
+git add .
+git status                      # kiểm tra: không có .env, node_modules, dist
+git commit -m "Inkwell: bản đầu tiên"
+git branch -M main
+git remote add origin https://github.com/&lt;tài-khoản&gt;/&lt;repo&gt;.git
+git push -u origin main</pre>
+    </details>
+  </div>
+
+  <div class="toolbar" role="group" aria-label="Lọc">
+    <button data-filter="all" class="on">Tất cả</button>
+    <button data-filter="pending">Chưa duyệt</button>
+    <button data-filter="ready">Sẵn sàng commit</button>
+  </div>
+
+  <div id="list"></div>
+</div>
+
+<script>
+const UPDATES = [
+  {
+    id: 'v0.4',
+    date: '14/11/2026',
+    title: 'Chuyển dự án vào ontaptumoi + trang duyệt cập nhật',
+    summary: 'Đưa toàn bộ code ra thư mục gốc của dự án và thêm trang UPDATES.html này để duyệt thay đổi trước khi commit.',
+    changes: [
+      'Cấu trúc thư mục: code nằm trực tiếp trong <code>ontaptumoi/</code> (trước là thư mục con <code>inkwell/</code>).',
+      'Thêm <code>UPDATES.html</code> — nhật ký cập nhật có ô tích duyệt và lệnh commit gợi ý.',
+      '<code>.gitignore</code>: bỏ qua <code>.claude/</code> (cấu hình xem trước của Claude Code).',
+      '<code>CLAUDE.md</code>: ghi quy tắc cho Claude — không tự commit/push, mỗi thay đổi phải có mục trong UPDATES.html.',
+    ],
+    files: ['UPDATES.html', 'CLAUDE.md', '.gitignore', '.claude/launch.json'],
+    test: ['Mở thư mục, chạy <code>npm run dev</code>, kiểm tra app vẫn chạy bình thường.'],
+    limits: [],
+    commit: 'chore: chuyển dự án vào ontaptumoi, thêm UPDATES.html',
+  },
+  {
+    id: 'v0.3',
+    date: '14/11/2026',
+    title: 'Chuyển tầng dữ liệu sang Supabase (PostgreSQL + Realtime)',
+    summary: 'Graceful Hybrid Mode: không có .env → Local Demo; có khóa Supabase → đọc/ghi Postgres, đồng bộ Realtime giữa các thiết bị. Không dùng Netlify. Lớp đồng bộ đã qua 2 vòng phản biện của Fable 5.2 (18 vấn đề, đã sửa hết).',
+    changes: [
+      '<code>supabase/schema.sql</code>: 5 bảng (units, vocabulary, students, student_word_progress, assignments), RLS, Realtime publication, trigger chặn ghi dữ liệu cũ & giữ trạng thái bài chỉ đi tiến.',
+      '<code>src/lib/supabase.ts</code>: client, đọc <code>VITE_SUPABASE_URL</code> / <code>VITE_SUPABASE_ANON_KEY</code>; <code>.env.example</code> có hướng dẫn.',
+      '<code>src/lib/sync.ts</code>: hàng đợi ghi bền vững (outbox), chỉ gửi đúng cột thay đổi, đồng hồ logic <code>rev</code>/<code>session_rev</code>, Realtime theo phạm vi giáo viên / học sinh, thiết bị học sinh chỉ tải dữ liệu của mình.',
+      'Banner “Chế độ Local Demo”, chip trạng thái đồng bộ, nút “1-Click Seed” khi DB trống.',
+      'Streak ngày học liên tiếp (<code>streak_days</code>); hoạt động gần đây được suy ra từ bảng assignments.',
+    ],
+    files: ['supabase/schema.sql', '.env.example', 'src/lib/supabase.ts', 'src/lib/sync.ts', 'src/lib/store.ts', 'src/lib/actions.ts', 'src/lib/types.ts', 'src/lib/seed.ts', 'src/components/SyncUI.tsx', 'src/App.tsx', 'src/teacher/TeacherApp.tsx', 'src/student/StudentApp.tsx', 'README.md'],
+    test: [
+      'Không có .env: mở <code>/teacher</code> → thấy banner Local Demo, mọi thứ chạy như cũ.',
+      'Có Supabase: chạy <code>schema.sql</code> trong SQL Editor → <code>cp .env.example .env</code> và điền 2 khóa → <code>npm run dev</code> → bấm “Khởi tạo Dữ liệu Mẫu lên Supabase”.',
+      'Mở 2 thiết bị/trình duyệt: giáo viên giao bài → học sinh thấy ngay; học sinh bấm Accept → giáo viên thấy “Đang làm bài”.',
+    ],
+    limits: [
+      'Realtime chưa được thử trên Supabase thật (máy không có Docker) — đã kiểm thử REST/trigger trên Postgres 16 giả lập.',
+      'Bảo mật đang ở chế độ demo: ai có URL + anon key đều đọc/ghi được dữ liệu; /teacher chưa có đăng nhập.',
+      'Hai lần tab trình duyệt bị crash khi chạy script kiểm thử dài lúc khung trình duyệt bị ẩn; chưa tái hiện được khi thao tác bình thường.',
+    ],
+    commit: 'feat: đồng bộ dữ liệu với Supabase (PostgreSQL + Realtime), hybrid local demo',
+  },
+  {
+    id: 'v0.2',
+    date: '14/11/2026',
+    title: 'Sửa lỗi sau rà soát Fable 5.2 (lần đầu)',
+    summary: 'Sửa các lỗi logic tìm được khi phản biện engine học từ và luồng giao bài.',
+    changes: [
+      'Giáo viên sửa chính tả một từ khi học sinh đang làm → đáp án trắc nghiệm được dựng lại (trước đây kẹt vòng lặp).',
+      'Trình giao bài không còn tự đổi danh sách từ khi tab khác ghi dữ liệu.',
+      'Xóa hết từ của bài đang làm → bài tự đóng thay vì kẹt “Đang làm bài”.',
+      'Màn hình trống khi chinh phục từ cuối cùng trong vòng sửa sai đã được sửa.',
+      'Chặn Enter giữ phím bỏ qua màn hình sửa sai; đổ lỗi đúng từ khi nối sai với từ mồi nhử.',
+    ],
+    files: ['src/lib/engine.ts', 'src/run/RunPlayer.tsx', 'src/run/DoneScreen.tsx', 'src/lib/actions.ts', 'src/teacher/AssignWizard.tsx'],
+    test: ['Làm thử bài “Ôn lại 2 từ hay sai” của Bảo Ngọc, cố tình sai vài lần để vào vòng sửa sai.'],
+    limits: [],
+    commit: 'fix: sửa lỗi Mastery Loop và giao bài sau rà soát',
+  },
+  {
+    id: 'v0.1',
+    date: '14/11/2026',
+    title: 'Bản đầu tiên: Inkwell · Sổ tay từ vựng',
+    summary: 'Nền tảng học từ vựng 1 giáo viên – nhiều học sinh, giao diện Warm Paper.',
+    changes: [
+      'Giáo viên: Kho Học Liệu (Lớp → Unit → Từ mới / Ngữ pháp / Luyện tập), nhập .docx / gõ tay / dán, làm giàu bằng Claude API + Smart Local Fallback.',
+      'Hồ sơ học sinh có link riêng, giao bài 4 bước kéo thả, 1-Click giao từ hay sai, Analytics 3 mức 0% · 50% · 100%.',
+      'Học sinh: Mastery Bar, nhận bài, Flashcard 60 giây, Nối từ / Quiz / Viết từ (chặn copy-paste), Vòng sửa sai đến 100%.',
+      'Nhạc nền procedural, âm thanh phản hồi, phát âm Web Speech; dữ liệu mẫu Lớp 7–9.',
+    ],
+    files: ['src/**', 'index.html', 'package.json'],
+    test: ['<code>npm run dev</code> → dùng nút chuyển góc nhìn (góc trên phải) để đổi giữa Giáo viên và từng học sinh.'],
+    limits: [],
+    commit: 'feat: Inkwell – bản đầu tiên',
+  },
+];
+
+const KEY = 'inkwell.updates.review';
+function loadState() { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } }
+function saveState(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} }
+let state = loadState();
+let filter = 'all';
+
+function statusOf(id) {
+  const s = state[id] || {};
+  if (s.ready) return ['sage', 'Sẵn sàng commit'];
+  if (s.tested) return ['accent', 'Đã chạy thử'];
+  if (s.read) return ['ochre', 'Đã đọc'];
+  return ['coral', 'Chưa duyệt'];
+}
+const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function render() {
+  const list = document.getElementById('list');
+  list.innerHTML = '';
+  UPDATES.filter((u) => filter === 'all' || (filter === 'ready' ? state[u.id]?.ready : !state[u.id]?.ready)).forEach((u) => {
+    const [tone, label] = statusOf(u.id);
+    const s = state[u.id] || {};
+    const cmd = `git add -A\ngit status\ngit commit -m "${u.commit}"\ngit push`;
+    const el = document.createElement('article');
+    el.className = 'card';
+    el.innerHTML = `
+      <div class="between">
+        <div>
+          <div class="row"><span class="chip">${u.id}</span><span class="meta">${u.date}</span></div>
+          <h2 style="margin-top:8px">${u.title}</h2>
+        </div>
+        <span class="chip ${tone}">${label}</span>
+      </div>
+      <p class="muted" style="margin:10px 0 0">${u.summary}</p>
+      <h3>Thay đổi</h3><ul>${u.changes.map((c) => `<li>${c}</li>`).join('')}</ul>
+      <h3>Cách chạy thử</h3><ul>${u.test.map((c) => `<li>${c}</li>`).join('')}</ul>
+      ${u.limits.length ? `<div class="warn"><b>Lưu ý / chưa kiểm chứng:</b><ul>${u.limits.map((c) => `<li>${c}</li>`).join('')}</ul></div>` : ''}
+      <details><summary>File thay đổi (${u.files.length})</summary><div class="row" style="margin-top:8px">${u.files.map((f) => `<code>${esc(f)}</code>`).join('')}</div></details>
+      <details><summary>Lệnh commit gợi ý</summary><pre>${esc(cmd)}</pre><button data-copy="${u.id}" style="margin-top:8px">Copy lệnh</button></details>
+      <div class="checks">
+        <label><input type="checkbox" data-id="${u.id}" data-k="read" ${s.read ? 'checked' : ''}/> Đã đọc</label>
+        <label><input type="checkbox" data-id="${u.id}" data-k="tested" ${s.tested ? 'checked' : ''}/> Đã chạy thử</label>
+        <label><input type="checkbox" data-id="${u.id}" data-k="ready" ${s.ready ? 'checked' : ''}/> Sẵn sàng commit</label>
+      </div>`;
+    el.dataset.cmd = cmd;
+    list.appendChild(el);
+  });
+  if (!list.children.length) list.innerHTML = '<p class="muted">Không có mục nào.</p>';
+}
+
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (!t.dataset || !t.dataset.k) return;
+  state[t.dataset.id] = { ...(state[t.dataset.id] || {}), [t.dataset.k]: t.checked };
+  saveState(state);
+  render();
+});
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.filter) {
+    filter = b.dataset.filter;
+    document.querySelectorAll('.toolbar button').forEach((x) => x.classList.toggle('on', x === b));
+    render();
+  }
+  if (b.dataset.copy) {
+    const cmd = b.closest('article').dataset.cmd;
+    try { await navigator.clipboard.writeText(cmd); b.textContent = 'Đã copy ✓'; }
+    catch { b.textContent = 'Không copy được — bôi đen để copy'; }
+    setTimeout(() => (b.textContent = 'Copy lệnh'), 1800);
+  }
+});
+render();
+</script>
+</body>
+</html>
