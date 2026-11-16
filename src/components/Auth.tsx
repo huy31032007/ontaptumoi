@@ -17,6 +17,7 @@ import {
   useSessions,
   type ClassInfo,
   type RosterEntry,
+  enterLocalDemoTeacher,
 } from '../lib/accounts';
 import { navigate } from '../lib/router';
 import { Modal, copyText, toast } from './ui';
@@ -35,7 +36,13 @@ export function RoleSelect() {
         <p className="muted">Chọn vai trò để bắt đầu. Thiết bị sẽ ghi nhớ lựa chọn cho lần sau.</p>
       </div>
       <div className="role-grid">
-        <button className="role-card" onClick={() => navigate('/teacher')}>
+        <button
+          className="role-card"
+          onClick={() => {
+            enterLocalDemoTeacher(); // Local Demo: straight into the demo teacher's dashboard, no login
+            navigate('/teacher');
+          }}
+        >
           <span className="role-ic" style={{ background: 'var(--ink)' }}>
             <GraduationCap size={30} color="var(--page)" />
           </span>

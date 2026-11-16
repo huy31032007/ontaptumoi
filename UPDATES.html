@@ -107,6 +107,56 @@ git push -u origin main</pre>
 <script>
 const UPDATES = [
   {
+    id: 'v0.6.2',
+    date: '15/11/2026',
+    title: 'Kho học liệu: giáo viên tự thêm Lớp, tạo Unit ngay sau đó, bỏ chữ thừa',
+    summary: 'Các tab Lớp không còn cố định 6–9. Giáo viên bấm "+ Thêm lớp", chọn khối, và hộp tạo Unit của lớp đó mở ngay. Trang Kho học liệu và trang Unit đã bỏ các dòng mô tả và hướng dẫn thừa.',
+    changes: [
+      'Tab Lớp gồm các lớp đã có Unit và các lớp giáo viên vừa thêm. Lớp trống được nhớ trên máy theo từng giáo viên, có nút "Bỏ lớp" khi chưa có Unit.',
+      '"+ Thêm lớp" mở bảng chọn khối 3–12 (chỉ hiện các khối chưa có). Chọn xong thì mở thẳng "Unit mới · Lớp X", không phải chọn lại khối.',
+      'Hộp tạo Unit chỉ còn Số Unit, Tên và Mô tả (không bắt buộc). Ô chọn Lớp chỉ hiện khi sửa Unit.',
+      'Bỏ chữ thừa: eyebrow "Master Bank", dòng mô tả trang, "Chưa có mô tả", "Chưa gắn cho học sinh", đoạn giải thích kho mẫu, gợi ý Markdown, đoạn giải thích Luyện tập tự do, số "1 · 2 · 3" trên tab Unit. Nút "Thêm từ mới (gõ tay / .docx / dán)" đổi thành "Thêm từ".',
+      'Thẻ Unit giờ là nút thật (bấm được bằng bàn phím, có viền focus).',
+      'Sửa lỗi có từ trước: modal nằm trong trang có hiệu ứng .fade-in bị cắt trong khung nội dung, nền mờ không phủ toàn màn hình. Modal giờ render thẳng vào body (createPortal), áp dụng cho mọi modal.',
+    ],
+    files: ['src/teacher/MasterBank.tsx', 'src/components/ui.tsx', 'src/styles.css'],
+    test: [
+      'Vào Kho học liệu: chỉ còn Lớp 7 / 8 / 9 (các lớp có Unit), không còn Lớp 6 trống.',
+      'Bấm "+ Thêm lớp" → chọn 6 → hộp "Unit mới · Lớp 6" mở ngay → nhập tên → Tạo Unit → vào trang Unit.',
+      'Thêm một lớp rồi bấm Hủy → tab lớp vẫn còn, có nút "Bỏ lớp X".',
+      'Mở bất kỳ modal nào (Sửa Unit, Thêm từ…): nền mờ phủ toàn màn hình.',
+    ],
+    limits: [
+      'Lớp trống (chưa có Unit) chỉ lưu trên trình duyệt hiện tại, không đồng bộ Supabase. Khi có Unit đầu tiên thì lớp hiện ở mọi máy.',
+      'Lớp có Unit của kho mẫu dùng chung vẫn tự hiện, vì đó là nội dung có sẵn.',
+      'Chưa thử trạng thái chưa có lớp nào ("Thêm lớp đầu tiên"), vì dữ liệu demo luôn có Unit.',
+    ],
+    commit: 'git add -A && git commit -m "Master bank: teacher-added grades, unit creation flow, trimmed copy; portal modals"',
+  },
+  {
+    id: 'v0.6.1',
+    date: '15/11/2026',
+    title: 'Local Demo: bỏ qua bước đăng nhập giáo viên',
+    summary: 'Khi chạy local (không có .env Supabase), bấm "Tôi là Giáo viên" hoặc mở /teacher là vào thẳng bảng điều khiển của Thầy Huy (THAYHUY), không cần tên đăng nhập / mật khẩu. Chế độ Supabase vẫn bắt đăng nhập như cũ.',
+    changes: [
+      'accounts.ts: thêm enterLocalDemoTeacher(). Chỉ chạy ở Local Demo, ghi nhớ phiên giáo viên mẫu và không làm gì khi đã cấu hình Supabase.',
+      'App.tsx: ở Local Demo, /teacher khi chưa có phiên sẽ tự vào bằng giáo viên mẫu, không hiện màn đăng nhập.',
+      'Auth.tsx: nút "Tôi là Giáo viên" vào thẳng bảng điều khiển ở Local Demo.',
+      'Sau "Đổi tài khoản" (kể cả bấm ở một tab khác), trang không tự đăng nhập lại mà quay về màn chọn vai trò. Đã sửa lỗi vòng lặp: hai tab cùng mở thì tab kia tự đăng nhập lại rồi đồng bộ ngược phiên sang tab này.',
+    ],
+    files: ['src/lib/accounts.ts', 'src/App.tsx', 'src/components/Auth.tsx'],
+    test: [
+      'npm run dev (không có file .env) → mở http://localhost:5180 → bấm "Tôi là Giáo viên" → vào thẳng "Chào Thầy Huy".',
+      'Menu tài khoản → "Đổi tài khoản" → ở lại màn chọn vai trò → bấm Giáo viên lần nữa → lại vào thẳng.',
+      'Luồng học sinh không đổi: /join/THAYHUY vẫn nhập tên + chọn lớp.',
+    ],
+    limits: [
+      'Local Demo giờ luôn vào bằng Thầy Huy: muốn thử giáo viên khác thì vào "Đổi tài khoản", rồi mở /teacher trong cùng tab để thấy màn đăng nhập / đăng ký.',
+      'Chưa thử trên Supabase thật (logic chỉ bật khi không có Supabase).',
+    ],
+    commit: 'git add -A && git commit -m "Local Demo: skip teacher login, enter as demo teacher"',
+  },
+  {
     id: 'v0.6',
     date: '14/11/2026',
     title: 'Chuyển tài khoản sang Supabase Auth + khóa dữ liệu bằng RLS',

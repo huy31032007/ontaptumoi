@@ -13,79 +13,150 @@ import { WordEditor } from '../components/WordEditor';
 import { ImportWords } from './ImportWords';
 import { cx } from '../lib/utils';
 
-const BASE_GRADES = [6, 7, 8, 9];
+const ALL_GRADES = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+
+/** grades the teacher added but has not filled with a Unit yet (a grade with units always shows) */
+function useAddedGrades(teacherId: string) {
+  const key = `inkwell.grades.${teacherId}`;
+  const read = (): number[] => {
+    try {
+      const v = JSON.parse(localStorage.getItem(key) || '[]');
+      return Array.isArray(v) ? v.filter((x) => ALL_GRADES.includes(x)) : [];
+    } catch {
+      return [];
+    }
+  };
+  const [added, setAdded] = useState<number[]>(read);
+  const save = (next: number[]) => {
+    setAdded(next);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      /* private mode */
+    }
+  };
+  return [added, save] as const;
+}
 
 export function MasterBank({ grade: gradeParam }: { grade?: number }) {
   const db = useDB();
-  const grades = useMemo(() => Array.from(new Set([...BASE_GRADES, ...db.units.map((u) => u.grade)])).sort((a, b) => a - b), [db.units]);
-  const grade = gradeParam && grades.includes(gradeParam) ? gradeParam : 8;
+  const teacherId = getTeacherSession()?.teacher.id ?? 'local';
+  const [added, setAdded] = useAddedGrades(teacherId);
+  const grades = useMemo(() => Array.from(new Set([...added, ...db.units.map((u) => u.grade)])).sort((a, b) => a - b), [db.units, added]);
+  const grade = gradeParam && grades.includes(gradeParam) ? gradeParam : grades[0];
   const [creating, setCreating] = useState(false);
-  const units = db.units.filter((u) => u.grade === grade).sort((a, b) => a.number - b.number);
+  const [picking, setPicking] = useState(false);
+  const units = grade ? db.units.filter((u) => u.grade === grade).sort((a, b) => a.number - b.number) : [];
+  const free = ALL_GRADES.filter((g) => !grades.includes(g));
+
+  const addGrade = (g: number) => {
+    setAdded([...added.filter((x) => x !== g), g]);
+    setPicking(false);
+    navigate(`/teacher/bank?grade=${g}`, { replace: true });
+    setCreating(true); // a new grade goes straight on to its first Unit
+  };
+  const removeGrade = (g: number) => {
+    setAdded(added.filter((x) => x !== g));
+    navigate('/teacher/bank', { replace: true });
+  };
+
+  const picker = (
+    <div className="grade-picker" role="group" aria-label="Chọn khối lớp">
+      {free.map((g) => (
+        <button key={g} className="grade-pick" onClick={() => addGrade(g)}>
+          {g}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <div className="fade-in">
       <div className="page-head">
-        <div>
-          <div className="eyebrow">Master Bank</div>
-          <h1 className="page-title">Kho Học Liệu Chung</h1>
-          <p className="page-sub">Khối/Lớp → Unit → Từ mới · Ngữ pháp · Luyện tập. Tải lên một lần, gắn cho nhiều học sinh.</p>
-        </div>
-        <button className="btn primary" onClick={() => setCreating(true)}>
-          <Plus size={16} /> Tạo Unit mới
-        </button>
-      </div>
-      <div className="tabs">
-        {grades.map((g) => (
-          <button key={g} className={cx('tab', g === grade && 'on')} onClick={() => navigate(`/teacher/bank?grade=${g}`)}>
-            Lớp {g}
-            <span className="chip">{db.units.filter((u) => u.grade === g).length}</span>
+        <h1 className="page-title">Kho học liệu</h1>
+        {grade && (
+          <button className="btn primary" onClick={() => setCreating(true)}>
+            <Plus size={16} /> Tạo Unit
           </button>
-        ))}
+        )}
       </div>
-      {units.length === 0 ? (
-        <div className="card">
-          <Empty icon={<Layers size={24} />} title={`Lớp ${grade} chưa có Unit nào`}>
-            <button className="btn primary mt-16" onClick={() => setCreating(true)}>
-              <Plus size={16} /> Tạo Unit đầu tiên
-            </button>
-          </Empty>
+
+      {grades.length === 0 ? (
+        <div className="card grade-start">
+          <h2 className="serif">Thêm lớp đầu tiên</h2>
+          {picker}
         </div>
       ) : (
-        <div className="grid grid-3">
-          {units.map((u) => {
-            const n = db.words.filter((w) => w.unitId === u.id).length;
-            const users = db.students.filter((s) => s.unitIds.includes(u.id));
-            return (
-              <div key={u.id} className="card hoverable" onClick={() => navigate(`/teacher/unit/${u.id}`)}>
-                <div className="between">
-                  <span className="chip accent">Unit {u.number}</span>
-                  <span className="tiny faint">{n} từ</span>
+        <>
+          <div className="tabs">
+            {grades.map((g) => (
+              <button key={g} className={cx('tab', g === grade && 'on')} onClick={() => navigate(`/teacher/bank?grade=${g}`)}>
+                Lớp {g}
+                <span className="chip">{db.units.filter((u) => u.grade === g).length}</span>
+              </button>
+            ))}
+            {free.length > 0 && (
+              <button className={cx('tab tab-add', picking && 'on-add')} onClick={() => setPicking((v) => !v)} aria-expanded={picking}>
+                <Plus size={15} /> Thêm lớp
+              </button>
+            )}
+          </div>
+          {picking && <div className="grade-drawer">{picker}</div>}
+
+          {units.length === 0 ? (
+            <div className="card">
+              <Empty icon={<Layers size={24} />} title={`Lớp ${grade} chưa có Unit`}>
+                <div className="row-wrap mt-16" style={{ justifyContent: 'center' }}>
+                  <button className="btn primary" onClick={() => setCreating(true)}>
+                    <Plus size={16} /> Tạo Unit
+                  </button>
+                  {added.includes(grade) && (
+                    <button className="btn ghost" onClick={() => removeGrade(grade)}>
+                      Bỏ lớp {grade}
+                    </button>
+                  )}
                 </div>
-                <h3 className="serif mt-16" style={{ fontSize: 22, fontWeight: 500 }}>
-                  {u.title}
-                </h3>
-                <p className="small muted mt-8" style={{ minHeight: 40 }}>
-                  {u.description || 'Chưa có mô tả.'}
-                </p>
-                <div className="between mt-16">
-                  <div className="row" style={{ gap: 0 }}>
-                    {users.slice(0, 4).map((s) => (
-                      <span key={s.id} style={{ marginRight: -6 }}>
-                        <Avatar name={s.name} color={s.color} />
-                      </span>
-                    ))}
-                    {users.length === 0 && <span className="tiny faint">Chưa gắn cho học sinh</span>}
-                  </div>
-                  <div className="row tiny faint">
-                    <BookOpen size={13} /> {u.grammar.trim() ? 'Có ngữ pháp' : 'Chưa có ngữ pháp'}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              </Empty>
+            </div>
+          ) : (
+            <div className="grid grid-3">
+              {units.map((u) => {
+                const n = db.words.filter((w) => w.unitId === u.id).length;
+                const users = db.students.filter((s) => s.unitIds.includes(u.id));
+                return (
+                  <button key={u.id} className="card hoverable unit-card" onClick={() => navigate(`/teacher/unit/${u.id}`)}>
+                    <div className="between">
+                      <span className="chip accent">Unit {u.number}</span>
+                      <span className="tiny faint">{n} từ</span>
+                    </div>
+                    <h3 className="serif mt-16" style={{ fontSize: 22, fontWeight: 500 }}>
+                      {u.title}
+                    </h3>
+                    {u.description && <p className="small muted mt-8">{u.description}</p>}
+                    {(users.length > 0 || u.grammar.trim()) && (
+                      <div className="between mt-16">
+                        <div className="row" style={{ gap: 0 }}>
+                          {users.slice(0, 4).map((s) => (
+                            <span key={s.id} style={{ marginRight: -6 }}>
+                              <Avatar name={s.name} color={s.color} />
+                            </span>
+                          ))}
+                        </div>
+                        {u.grammar.trim() && (
+                          <div className="row tiny faint">
+                            <BookOpen size={13} /> Ngữ pháp
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
-      {creating && <UnitForm grade={grade} onClose={() => setCreating(false)} />}
+      {creating && grade && <UnitForm grade={grade} onClose={() => setCreating(false)} />}
     </div>
   );
 }
@@ -109,17 +180,17 @@ function UnitForm({ grade, unit, onClose }: { grade: number; unit?: Unit; onClos
     }
     if (unit) {
       updateUnit(unit.id, { grade: g, number: num, title: title.trim(), description: desc.trim() });
-      toast('Đã cập nhật Unit', 'sage');
+      toast('Đã lưu Unit', 'sage');
     } else {
       const id = addUnit({ grade: g, number: num, title: title.trim(), description: desc.trim(), teacherId: getTeacherSession()?.teacher.id ?? null });
-      toast(`Đã tạo Lớp ${g} · Unit ${num}`, 'sage');
+      toast(`Đã tạo Unit ${num}`, 'sage');
       navigate(`/teacher/unit/${id}`);
     }
     onClose();
   };
   return (
     <Modal
-      title={unit ? 'Sửa thông tin Unit' : 'Tạo Unit mới'}
+      title={unit ? 'Sửa Unit' : `Unit mới · Lớp ${g}`}
       onClose={onClose}
       footer={
         <>
@@ -132,19 +203,21 @@ function UnitForm({ grade, unit, onClose }: { grade: number; unit?: Unit; onClos
         </>
       }
     >
-      <div className="grid grid-2">
+      <div className={cx('grid', unit && 'grid-2')}>
+        {unit && (
         <div className="field">
-          <label className="label">Khối / Lớp</label>
+          <label className="label">Lớp</label>
           <select className="select" value={g} onChange={(e) => setG(Number(e.target.value))}>
-            {[3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((x) => (
+            {ALL_GRADES.map((x) => (
               <option key={x} value={x}>
                 Lớp {x}
               </option>
             ))}
           </select>
         </div>
+        )}
         <div className="field">
-          <label className="label">Số thứ tự Unit</label>
+          <label className="label">Số Unit</label>
           <input className="input" type="number" min={1} value={num} onChange={(e) => setNum(Math.max(1, Number(e.target.value) || 1))} />
         </div>
       </div>
@@ -153,8 +226,8 @@ function UnitForm({ grade, unit, onClose }: { grade: number; unit?: Unit; onClos
         <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Leisure Time" autoFocus />
       </div>
       <div className="field mt-16">
-        <label className="label">Mô tả ngắn</label>
-        <input className="input" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Các hoạt động giải trí…" />
+        <label className="label">Mô tả (không bắt buộc)</label>
+        <input className="input" value={desc} onChange={(e) => setDesc(e.target.value)} />
       </div>
     </Modal>
   );
@@ -193,12 +266,10 @@ export function UnitPage({ unitId, tab }: { unitId: string; tab: string }) {
             Lớp {unit.grade} · Unit {unit.number}
           </div>
           <h1 className="page-title">{unit.title}</h1>
-          <p className="page-sub">{unit.description}</p>
+          {unit.description && <p className="page-sub">{unit.description}</p>}
         </div>
         {shared ? (
-          <span className="chip blue" title="Unit trong kho mẫu dùng chung cho mọi giáo viên — chỉ xem, không sửa/xóa">
-            Kho mẫu dùng chung · chỉ xem
-          </span>
+          <span className="chip blue">Kho mẫu · chỉ xem</span>
         ) : (
         <div className="row-wrap">
           <button className="btn" onClick={() => setEditUnit(true)}>
@@ -221,34 +292,27 @@ export function UnitPage({ unitId, tab }: { unitId: string; tab: string }) {
       </div>
       <div className="tabs">
         <button className={cx('tab', t === 'vocab' && 'on')} onClick={() => go('vocab')}>
-          1 · Từ mới <span className="chip">{words.length}</span>
+          Từ mới <span className="chip">{words.length}</span>
         </button>
         <button className={cx('tab', t === 'grammar' && 'on')} onClick={() => go('grammar')}>
-          2 · Ngữ pháp
+          Ngữ pháp
         </button>
         <button className={cx('tab', t === 'practice' && 'on')} onClick={() => go('practice')}>
-          3 · Luyện tập
+          Luyện tập
         </button>
       </div>
       {t === 'vocab' && (
         <div className="stack">
-          {shared ? (
-            <p className="small muted">
-              Đây là Unit trong kho mẫu dùng chung cho mọi giáo viên nên chỉ xem được. Muốn soạn từ vựng riêng, hãy bấm “Tạo Unit mới” trong Kho Học Liệu; hoặc thêm từ riêng
-              trực tiếp vào hồ sơ từng học sinh.
-            </p>
-          ) : (
+          {!shared && (
             <div className="row-wrap">
               <button className="btn primary" onClick={() => setImporting(true)}>
-                <Plus size={16} /> Thêm từ mới (gõ tay / .docx / dán)
+                <Plus size={16} /> Thêm từ
               </button>
             </div>
           )}
           {words.length === 0 ? (
             <div className="card">
-              <Empty icon={<BookOpen size={24} />} title="Unit này chưa có từ nào">
-                Bấm “Thêm từ mới” để nhập tay hoặc tải lên file .docx.
-              </Empty>
+              <Empty icon={<BookOpen size={24} />} title="Chưa có từ nào" />
             </div>
           ) : (
             <VocabBank
@@ -352,7 +416,6 @@ function GrammarEditor({ unit }: { unit: Unit }) {
           </div>
         )}
       </div>
-      <p className="tiny faint">Hỗ trợ Markdown: # tiêu đề, **đậm**, *nghiêng*, danh sách, bảng, &gt; ghi chú.</p>
     </div>
   );
 }
@@ -367,19 +430,15 @@ function PracticeInfo({ unit, wordCount }: { unit: Unit; wordCount: number }) {
         <div className="card-title">
           <Repeat size={18} /> Luyện tập tự do
         </div>
-        <p className="muted small mt-8">
-          Học sinh được gắn Unit này có thể tự vào tab <b>Unit → Luyện tập</b> để ôn không giới hạn với đủ 3 dạng (Nối từ, Quiz, Viết từ) và Vòng sửa sai.
-          Phiên luyện tập tự do <b>không tính điểm</b> và không ảnh hưởng tới mức độ thuộc từ mà giáo viên theo dõi.
-        </p>
         <div className="divider" />
         <div className="row-wrap">
-          <span className="chip">{wordCount} từ sẵn sàng</span>
-          <span className="chip">{unit.grammar.trim() ? 'Có ngữ pháp tra cứu' : 'Chưa có ngữ pháp'}</span>
+          <span className="chip">{wordCount} từ</span>
+          {unit.grammar.trim() && <span className="chip">Có ngữ pháp</span>}
         </div>
       </div>
       <div className="card">
         <div className="card-title">
-          <Users size={18} /> Học sinh đang được gắn Unit này
+          <Users size={18} /> Học sinh học Unit này
         </div>
         <div className="stack mt-16">
           {attached.length === 0 && <p className="small faint">Chưa có học sinh nào.</p>}
@@ -400,7 +459,7 @@ function PracticeInfo({ unit, wordCount }: { unit: Unit; wordCount: number }) {
           {others.length > 0 && (
             <>
               <div className="divider" style={{ margin: '4px 0' }} />
-              <div className="tiny faint">Gắn nhanh cho:</div>
+              <div className="tiny faint">Thêm học sinh</div>
               <div className="row-wrap">
                 {others.map((s) => (
                   <button

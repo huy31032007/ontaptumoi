@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { CheckCircle2, Info, Volume2, X, AlertCircle } from 'lucide-react';
 import type { WordLevel } from '../lib/types';
 import { getDB } from '../lib/store';
@@ -69,7 +70,8 @@ export function Modal({
       document.body.style.overflow = prev;
     };
   }, [onClose]);
-  return (
+  // portal to <body>: an ancestor with an entrance animation (.fade-in keeps a transform) would otherwise trap the fixed overlay
+  return createPortal(
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={cx('modal', wide && 'wide')} role="dialog" aria-modal="true">
         <div className="modal-head">
@@ -84,7 +86,8 @@ export function Modal({
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

@@ -8,7 +8,7 @@ import { TeacherApp } from './teacher/TeacherApp';
 import { StudentApp } from './student/StudentApp';
 import { getDB, setViewTeacher, startedFromCache, useDB } from './lib/store';
 import { setSyncScope, startSyncEngine, useSyncStatus } from './lib/sync';
-import { ensureStudentLinked, refreshTeacherSession, signOut, useSessions } from './lib/accounts';
+import { ensureStudentLinked, enterLocalDemoTeacher, refreshTeacherSession, teacherSignedOutHere, signOut, useSessions } from './lib/accounts';
 import { supabaseConfigured } from './lib/supabase';
 
 /**
@@ -43,6 +43,12 @@ export default function App() {
   useEffect(() => {
     if (!supabaseConfigured && teacher && !getDB().teachers.some((t) => t.id === teacher.id)) signOut('teacher');
   }, [teacher]);
+
+  // Local Demo: no login step — /teacher enters straight as the demo teacher
+  useEffect(() => {
+    // (not right after "Đổi tài khoản" — RoleSelect's teacher button re-enters explicitly)
+    if (!supabaseConfigured && area === 'teacher' && !teacher && !teacherSignedOutHere()) enterLocalDemoTeacher();
+  }, [area, teacher]);
 
   // Supabase: name/code may have changed on another device, or the account was removed
   useEffect(() => {
@@ -82,7 +88,7 @@ export default function App() {
   if (waitingForCloud) page = <CloudSplash />;
   else if (area === 'home') page = <RoleSelect />;
   else if (area === 'join') page = <JoinFlow key={seg[1] || ''} initialCode={seg[1]} />;
-  else if (area === 'teacher') page = teacher ? <TeacherApp /> : <TeacherAuth />;
+  else if (area === 'teacher') page = teacher ? <TeacherApp /> : supabaseConfigured || teacherSignedOutHere() ? <TeacherAuth /> : null;
   else if (area === 'student') page = <StudentApp />;
 
   return (

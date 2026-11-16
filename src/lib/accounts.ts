@@ -13,7 +13,7 @@ import { flushNow } from './sync';
 import { createStudent } from './actions';
 import type { Student, Teacher } from './types';
 import { fold, slugify, uid } from './utils';
-import { STUDENT_COLORS } from './seed';
+import { DEMO_TEACHER, STUDENT_COLORS } from './seed';
 
 // ───────────────────────── Session (remembered on this device) ─────────────────────────
 
@@ -59,7 +59,10 @@ function setSession(s: TeacherSession | StudentSession) {
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
     if (e.key === SESSION_KEY) {
+      const had = !!sessions.teacher;
       sessions = readSessions();
+      // signed out in another tab → don't let this tab's Local Demo auto-entry sign straight back in
+      if (had && !sessions.teacher) teacherLeftThisPage = true;
       listeners.forEach((l) => l());
     }
   });
@@ -84,7 +87,12 @@ export function getTeacherSession(): TeacherSession | null {
   return sessions.teacher;
 }
 /** "Đổi tài khoản": forget the remembered accounts on this device (data is not touched). */
+let teacherLeftThisPage = false;
+/** true after the teacher signed out in this page — Local Demo then stops auto-entering as the demo teacher */
+export const teacherSignedOutHere = () => teacherLeftThisPage;
+
 export function signOut(role?: 'teacher' | 'student') {
+  if (!role || role === 'teacher') teacherLeftThisPage = true;
   // end the Supabase Auth session too (teacher: email login; student: this device's anonymous identity)
   // push pending edits with the still-valid session first, then end the Supabase Auth session
   const end = (c: typeof teacherClient) => void flushNow().finally(() => c?.auth.signOut().catch(() => undefined));
@@ -237,6 +245,19 @@ export async function teacherSignUp(input: { name: string; login: string; passwo
   storeTeacher(t);
   rememberTeacher(t);
   return t;
+}
+
+/**
+ * Local Demo only: skip the teacher login screen and enter as the demo teacher (Thầy Huy · THAYHUY).
+ * Does nothing in Supabase mode, where a real login is required.
+ */
+export function enterLocalDemoTeacher(): boolean {
+  if (teacherClient) return false;
+  teacherLeftThisPage = false;
+  const t = getDB().teachers.find((x) => x.id === DEMO_TEACHER.id) ?? DEMO_TEACHER;
+  if (!getDB().teachers.some((x) => x.id === t.id)) storeTeacher(t);
+  rememberTeacher(t);
+  return true;
 }
 
 export async function teacherLogIn(login: string, password: string): Promise<Teacher> {
