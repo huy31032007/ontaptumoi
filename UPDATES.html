@@ -107,6 +107,30 @@ git push -u origin main</pre>
 <script>
 const UPDATES = [
   {
+    id: 'v0.6.3',
+    date: '05/12/2026',
+    title: 'Sẵn sàng đưa lên Vercel (cấu hình SPA fallback)',
+    summary: 'Thêm vercel.json để Vercel build bằng Vite và trả index.html cho mọi đường dẫn của app (/teacher, /s/..., /join/...), nên mở thẳng hoặc tải lại các trang này không bị lỗi 404. Không đổi code của app.',
+    changes: [
+      'vercel.json: framework vite, cài bằng npm ci, build bằng npm run build, thư mục xuất dist.',
+      'Rewrite mọi đường dẫn về /index.html. Vercel vẫn ưu tiên file có thật (JS, CSS, ảnh trong public/) trước khi rewrite.',
+      'File trong /assets/ (tên có mã băm) được cache 1 năm.',
+    ],
+    files: ['vercel.json'],
+    test: [
+      'npm run build vẫn chạy được (đã chạy: build xong, chỉ còn cảnh báo chunk > 500 kB như trước).',
+      'Sau khi deploy: mở https://<tên-app>.vercel.app/teacher rồi bấm F5, trang vẫn hiện bảng điều khiển, không ra 404.',
+      'Mở thẳng một link /s/<slug> hoặc /join/THAYHUY trong tab mới, trang hiện đúng.',
+      'Không đặt biến môi trường thì app chạy Local Demo (dữ liệu lưu trên từng trình duyệt).',
+    ],
+    limits: [
+      'Chưa deploy thật lên Vercel; rewrite chưa được thử trên Vercel.',
+      'Muốn dùng Supabase trên bản deploy: thêm VITE_SUPABASE_URL và VITE_SUPABASE_ANON_KEY (và tùy chọn VITE_AUTH_EMAIL_DOMAIN) trong Vercel → Settings → Environment Variables rồi Redeploy, vì biến VITE_ được nhúng lúc build. Cũng cần thêm tên miền Vercel vào Supabase → Authentication → URL Configuration (Site URL / Redirect URLs).',
+      'Ở Local Demo trên bản deploy, mỗi người xem có dữ liệu riêng trong trình duyệt của mình, giáo viên và học sinh trên hai máy khác nhau không thấy nhau.',
+    ],
+    commit: 'git add -A && git commit -m "Add vercel.json: Vite build + SPA fallback for Vercel"',
+  },
+  {
     id: 'v0.6.2',
     date: '15/11/2026',
     title: 'Kho học liệu: giáo viên tự thêm Lớp, tạo Unit ngay sau đó, bỏ chữ thừa',
